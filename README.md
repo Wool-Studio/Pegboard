@@ -148,6 +148,3 @@ Working today (verified 2026-12-10): all 14 agents degrade gracefully when tinc 
 
 Not yet done: real mDNS peer discovery (currently mocked), signed/notarized DMG, first real two-machine tunnel test, release tagging.
 
-## License
-
-[To be determined]

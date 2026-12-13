@@ -1,0 +1,15 @@
+{
+  "name": "vnc",
+  "displayName": "VNC (Screen Sharing)",
+  "description": "Route VNC/screen-sharing traffic through the mesh. Forwards a local port to the target's TCP 5900 over tinc.",
+  "protocol": "tcp",
+  "defaultPort": 5900,
+  "usage": "pegboard plugins enable vnc   # then forward via tunnel-manager or ssh -L",
+  "check": { "type": "tcp-port" },
+  "forward": {
+    "kind": "tcp-forward",
+    "listenPort": 5900,
+    "targetPort": 5900,
+    "note": "Point target host at the peer's tinc IP (see `tinc-client interface --peer <name>`)."
+  }
+}

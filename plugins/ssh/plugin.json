@@ -1,0 +1,15 @@
+{
+  "name": "ssh",
+  "displayName": "SSH",
+  "description": "Route SSH through the mesh. Forwards a local port to the target's TCP 22 over tinc.",
+  "protocol": "tcp",
+  "defaultPort": 22,
+  "usage": "pegboard plugins enable ssh   # then: ssh -L 2222:<peer-tinc-ip>:22 localhost",
+  "check": { "type": "tcp-port" },
+  "forward": {
+    "kind": "tcp-forward",
+    "listenPort": 2222,
+    "targetPort": 22,
+    "note": "Use the peer's tinc IP as target; keep local port 2222 to avoid clashing with system sshd."
+  }
+}

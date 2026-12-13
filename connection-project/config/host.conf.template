@@ -1,0 +1,45 @@
+# Tinc Host Configuration Template
+# This file configures a single node in the mesh network
+
+[Host]
+# Hostname (unique identifier, no spaces)
+HostName=node-01
+
+# Private key file for authentication
+PrivateKey=/etc/tinc/pegboard/keys/node-01.key
+
+# Certificate file (public key)
+Certificate=/etc/tinc/pegboard/keys/node-01.pem
+
+# Host type: primary (coordinator) or peer
+HostType=peer
+
+# This node's local IP address for direct connections
+Address=192.168.1.100
+
+# Use external IP for NAT traversal
+ExternalAddress=203.0.113.50
+
+# External port for NAT traversal
+ExternalPort=655
+
+# Priority (higher = more likely to connect)
+Priority=50
+
+# Port for outgoing connections
+Port=655
+
+# Interface name (optional, overrides global)
+Interface=tinc0
+
+# Compression algorithm (optional)
+Compression=none
+
+# Packet lifetime in seconds
+PacketLifetime=30
+
+# Maximum connections per peer (optional, default depends on implementation)
+MaxConnectionsPerPeer=1
+
+# Enable/disable this host connection
+Enabled=true

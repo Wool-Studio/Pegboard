@@ -1,0 +1,51 @@
+# Tinc Configuration Template
+# Main network configuration for mesh VPN connections
+
+[Configuration]
+# Network Name (unique identifier for this node's network)
+NetworkName=pegboard
+
+# Interface name for virtual tunnel device
+Interface=tinc0
+
+# Log file location
+LogFile=/var/log/tinc/tinc.log
+
+# PID file location  
+PidFile=/var/run/tinc.pid
+
+# Daemon directory - contains host configs and keys
+DaemonDir=/etc/tinc/pegboard
+
+# Port (default 655)
+Port=655
+
+# Encryption algorithm options
+# Valid: aes128, aes256, chacha20-poly1305
+Compression=none
+# Compression=lz4 (optional, may affect performance)
+
+# MAC algorithm - SHA256 recommended
+MacAlgorithm=sha256
+MacSize=128
+
+# Packet lifetime for replay protection (seconds)
+PacketLifetime=30
+
+# Maximum retries when peer is unreachable
+MaxRetries=5
+
+# Retry delay between attempts (seconds)
+RetryDelay=60
+
+# Allow connections from specific peers
+AllowInsecure=false
+
+# NAT traversal settings
+IndirectData=true
+
+# Source IP binding (set to your LAN IP when behind NAT)
+BindAddress=0.0.0.0
+
+# Source port (optional, if binding to specific port)
+BindPort=655

@@ -1,0 +1,153 @@
+# Pegboard — Mesh Console
+
+A tinc-based mesh VPN with a local web dashboard for managing peers, tunnels, and routed services across distributed nodes.
+
+## What it does
+
+- **Secure mesh networking** over [tinc](https://www.tinc-vpn.org/) — encrypted peer-to-peer overlay with automatic discovery
+- **Web dashboard** (`npm run gui`) — live status for the tinc daemon, peers, sync agent, tunnels, dependencies, and routing plugins
+- **Routing plugins** — declare how a service (SSH, VNC, …) is routed through the mesh; enable/disable from the GUI or CLI
+- **Auto-install** — checks for required dependencies (tinc) and installs them when missing
+- **macOS DMG packaging** — one-click download with an embedded Node runtime and auto-installed tinc + plugins
+
+## Quick start
+
+```bash
+# Install dependencies (Node 18+, tinc for live daemon state)
+npm install
+
+# Link the CLI globally (optional but recommended)
+npm link        # gives you `pegboard` on your PATH
+
+# Run the dashboard at http://127.0.0.1:4173/
+npm run gui     # or: pegboard gui
+
+# Or use the CLI directly
+pegboard status          # overall dashboard (tinc, peers, sync, tunnels, deps, plugins)
+pegboard help            # full command list
+
+# Run the smoke tests
+npm test
+```
+
+## The CLI
+
+`bin/pegboard.mjs` wraps every agent in `src/` behind one command:
+
+```bash
+pegboard status           # overall dashboard (all agents at a glance)
+pegboard gui              # launch the web dashboard
+pegboard help [domain]    # show usage for any domain
+
+# Domain commands pass args straight through to the agent:
+pegboard daemon status --network pegboard
+pegboard tunnels list
+pegboard peers scan
+pegboard sync push ./file.txt --peer laptop
+pegboard plugins enable ssh
+pegboard join create my-mesh
+pegboard deps check
+```
+
+Domains: `daemon`, `tunnels`, `peers`, `sync`, `plugins`, `join`, `deps`, `topology`, `data`, `research`, `docs`. Run `pegboard help <domain>` for the full subcommand list of each.
+
+## The GUI
+
+`src/gui/server.mjs` serves a static dashboard (`src/gui/public/`) on port **4173** (override with `GUI_PORT`). It polls each agent CLI and renders:
+
+| Card | Source | What it shows |
+|------|--------|---------------|
+| Tinc Daemon | `tinc-client status` | daemon state, network name |
+| Peers | `peer-discovery list` / `scan` | registered peers, host config health |
+| Sync Agent | `network-sync status` | outbox/inbox counts, pending transfers |
+| Tunnels | `tunnel-manager status` | tunnel state per peer |
+| Dependencies | `auto-install check` | tinc presence + install button |
+| Routing Plugins | `plugin-manager list` | enabled plugins with enable/disable toggles |
+| Action Log | in-memory | recent actions (scan, sync, plugin toggle) |
+
+The dashboard is read-only by default; the only write action is enabling/disabling routing plugins and triggering a peer scan.
+
+## Routing plugins
+
+Plugins live in `plugins/<name>/plugin.json` and declare how a service is routed through the mesh:
+
+```json
+{
+  "name": "ssh",
+  "displayName": "SSH",
+  "description": "Route SSH through the mesh. Forwards a local port to the target's TCP 22 over tinc.",
+  "protocol": "tcp",
+  "defaultPort": 22,
+  "usage": "pegboard plugins enable ssh   # then: ssh -L 2222:<peer-tinc-ip>:22 localhost",
+  "forward": { "kind": "tcp-forward", "listenPort": 2222, "targetPort": 22 }
+}
+```
+
+Built-in plugins: **SSH** (TCP 22) and **VNC / screen sharing** (TCP 5900). Enable/disable via the GUI or CLI:
+
+```bash
+pegboard plugins list           # show all plugins + state
+pegboard plugins enable ssh     # route SSH through the mesh
+pegboard plugins disable vnc    # stop routing VNC
+```
+
+State is stored in `config/plugins.json` (gitignored — runtime state, not source).
+
+## macOS DMG packaging
+
+```bash
+./packaging/macos/build-dmg.sh
+```
+
+Produces `dist/Pegboard-MeshConsole-<version>.dmg` — a self-contained app bundle with an embedded official Node runtime, tinc auto-install on first launch, and all routing plugins bundled. The DMG is not signed or notarized yet (unsigned build); Gatekeeper will warn on first open.
+
+## Project structure
+
+```
+pegboard/
+├── src/                     # Agent CLIs (one per concern)
+│   ├── tinc-client/         # Tinc daemon wrapper & key management
+│   ├── tunnel-manager/      # Tunnel lifecycle management
+│   ├── peer-discovery/      # Peer discovery across the mesh
+│   ├── network-sync/        # Data sync (outbox staging, push)
+│   ├── plugin-manager/      # Routing plugin registry & enable/disable
+│   ├── auto-install/        # Dependency check + install
+│   ├── coordinator/         # Orchestrates agent commands
+│   ├── join-agent/          # "Join a group chat" style onboarding
+│   ├── peer-manager/        # Peer add/remove, health checks
+│   ├── topology-agent/      # Topology decision (mesh vs hub-and-spoke)
+│   ├── topology-manager/    # Dynamic topology optimization
+│   ├── data-highway/        # File transfer through tunnels
+│   ├── researcher/          # Connectivity validation, discovery
+│   ├── writer/              # Config/doc generation
+│   └── gui/                 # Web dashboard (server + static assets)
+├── plugins/                 # Routing plugin manifests (ssh, vnc)
+├── config/                  # tinc.conf / host.conf templates, plugins.json state
+├── scripts/                 # Shell helpers (keys, tunnel setup, monitoring)
+├── docs/                    # Architecture, setup guide, interface scripts
+├── packaging/macos/         # DMG build + launcher
+└── tests/                   # Zero-dependency smoke suite (npm test)
+```
+
+## Testing
+
+`npm test` runs a zero-dependency `node:test` smoke suite that spawns each agent CLI and asserts it produces expected output. 13/13 passing as of v0.2. Legacy jest/vitest specs in `tests/__tests__/` are kept for reference but not runnable (no runner installed).
+
+## Security model
+
+- **Encryption**: OpenSSL-based (AES-128/256-CBC, GCM, or ChaCha20-Poly1305) via tinc
+- **Authentication**: RSA host-to-host keys
+- **Transport**: UDP port 655 with TCP fallback
+- **MAC**: SHA256; replay protection via sequence numbers
+
+Keys are generated by `scripts/deploy-keys.sh` and distributed out of band — never committed to the repo.
+
+## Status & roadmap
+
+Working today (verified 2026-12-10): all 14 agents degrade gracefully when tinc is absent; GUI dashboard with live status; routing plugins for SSH/VNC; macOS DMG packaging.
+
+Not yet done: real mDNS peer discovery (currently mocked), signed/notarized DMG, first real two-machine tunnel test, release tagging.
+
+## License
+
+[To be determined]

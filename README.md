@@ -2,6 +2,14 @@
 
 A tinc-based mesh VPN with a local web dashboard for managing peers, tunnels, and routed services across distributed nodes.
 
+## Web console (any device, no install)
+
+**[🌐 Open the Pegboard web console](https://wool-studio.github.io/Pegboard/web/)**
+
+Runs entirely in the browser — on your phone, tablet, or any computer. Paste a pairing code (or a node URL) and you're connected to your mesh from anywhere. On iPhone/iPad: tap Share → **Add to Home Screen** to use it like an app.
+
+The web console talks to a running Pegboard node over the network (LAN, mesh, or tailnet). No 7-day certificates, no App Store, no signing — it's a website.
+
 ## Download (macOS)
 
 **[⬇ Download Pegboard Mesh Console for macOS (.dmg)](https://github.com/Wool-Studio/Pegboard/releases/tag/v0.2.0)**

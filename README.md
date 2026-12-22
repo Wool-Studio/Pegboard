@@ -12,7 +12,7 @@ The web console talks to a running Pegboard node over the network (LAN, mesh, or
 
 ## Download (macOS)
 
-**[⬇ Download Pegboard Mesh Console for macOS (.dmg)](https://github.com/Wool-Studio/Pegboard/releases/tag/v0.2.0)**
+**[⬇ Download Pegboard Mesh Console for macOS (.dmg)](https://github.com/Wool-Studio/Pegboard/releases/latest)**
 
 Open the DMG and drag the app into Applications. The build is ad-hoc signed but not notarized, so on first open right-click → **Open** if Gatekeeper warns. Requires macOS 12+.
 

@@ -1,0 +1,10 @@
+{
+  "name": "Pegboard",
+  "short_name": "Pegboard",
+  "description": "Connect to your Pegboard mesh from anywhere",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0a0e14",
+  "theme_color": "#0d1117",
+  "icons": []
+}

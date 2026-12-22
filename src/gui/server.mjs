@@ -96,8 +96,27 @@ async function collectStatus(network) {
 
 function sendJson(res, code, obj) {
   const body = JSON.stringify(obj);
-  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(code, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    // The console server is local/mesh-only and unauthenticated; allow any
+    // origin so the hosted web console (e.g. github.io) can talk to a node.
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+  });
   res.end(body);
+}
+
+// Handle CORS preflight for API routes.
+function handlePreflight(res) {
+  res.writeHead(204, {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    'access-control-max-age': '86400',
+  });
+  res.end();
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
@@ -126,6 +145,11 @@ async function readBody(req) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+
+  if (req.method === 'OPTIONS' && url.pathname.startsWith('/api/')) {
+    handlePreflight(res);
+    return;
+  }
 
   // --- API routes -----------------------------------------------------------
   if (url.pathname === '/api/status') {
@@ -167,15 +191,33 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const code = m[1];
-    // Decode the invite so the UI can show network/expiry without re-parsing.
+    // Decode the invite (may be zlib-deflated base64url) so the UI can show
+    // network/expiry and derive a reachable node URL without re-parsing.
     let invite = null;
-    try { invite = JSON.parse(Buffer.from(code.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')); } catch {}
+    try {
+      const { inflateSync } = await import('zlib');
+      const raw = Buffer.from(code, 'base64url');
+      const text = Buffer.from(raw).toString('utf8');
+      if (text.startsWith('{')) {
+        invite = JSON.parse(text);
+      } else {
+        invite = JSON.parse(inflateSync(raw).toString('utf8'));
+      }
+    } catch { /* leave invite null */ }
+    // NOTE: invite.port is the tinc mesh port, not the console port. The web
+    // console lives on the GUI port (4173 by default); let the caller override
+    // it via ?guiPort= or default to 4173.
+    const guiPort = parseInt(url.searchParams.get('guiPort') || '4173', 10);
+    const nodeUrl = invite?.address
+      ? `http://${invite.address}:${guiPort}`
+      : null;
     sendJson(res, 200, {
       ok: true,
       network,
       code,
       url: `pegboard://join?i=${code}`,
       invite,
+      nodeUrl,
       output: result.output,
     });
     return;

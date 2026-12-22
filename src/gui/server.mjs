@@ -158,6 +158,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/update/check' && req.method === 'GET') {
+    const result = await runAgent('updater', ['check', '--json'], 15000);
+    let info = null;
+    try { info = JSON.parse(result.output); } catch {}
+    sendJson(res, 200, { ok: result.ok, info });
+    return;
+  }
+
+  if (url.pathname === '/api/update/run' && req.method === 'POST') {
+    await readBody(req); // drain
+    const result = await runAgent('updater', ['update'], 600000);
+    sendJson(res, 200, result);
+    return;
+  }
+
   if (url.pathname === '/api/peers' && req.method === 'POST') {
     await readBody(req); // drain
     const result = await runAgent('peer-discovery', ['scan']);

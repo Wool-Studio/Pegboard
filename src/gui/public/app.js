@@ -358,5 +358,53 @@ $$('button[data-action]').forEach((b) =>
 );
 $('#network').addEventListener('change', refresh);
 
+// --- Updater (issue: keep desktop from going out of date) -------------------
+
+async function checkForUpdates({ silent = false } = {}) {
+  const btn = $('#check-updates');
+  if (btn) btn.disabled = true;
+  if (!silent) logAction('update: checking…');
+  try {
+    const res = await fetch('/api/update/check');
+    const data = await res.json();
+    const info = data.info;
+    if (!info) {
+      if (!silent) logAction('update: check failed');
+      return;
+    }
+    if (info.error) {
+      if (!silent) logAction(`update: ${info.error}`);
+      return;
+    }
+    if (info.updateAvailable) {
+      logAction(`update available: ${info.current} → ${info.latest}`);
+      if (confirm(`Pegboard update available: ${info.current} → ${info.latest}\n\nDownload and install now?`)) {
+        runUpdate();
+      }
+    } else if (!silent) {
+      logAction(`update: up to date (v${info.current})`);
+    }
+  } catch (e) {
+    if (!silent) logAction(`update: error — ${e.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runUpdate() {
+  logAction('update: downloading…');
+  try {
+    const res = await fetch('/api/update/run', { method: 'POST' });
+    const result = await res.json();
+    logAction(`update: ${result.ok ? 'installer opened' : 'failed — ' + (result.output || result.error || '').split('\n')[0]}`);
+  } catch (e) {
+    logAction(`update: error — ${e.message}`);
+  }
+}
+
+$('#check-updates').addEventListener('click', () => checkForUpdates());
+// Quiet background check on load so stale installs notice without clicking.
+setTimeout(() => checkForUpdates({ silent: true }), 2000);
+
 refresh();
 setInterval(refresh, 30000); // auto-refresh every 30s

@@ -207,3 +207,14 @@ test('vnc-quality rejects unknown profile', async () => {
   const r = await runAgent('vnc-quality', ['set', 'ultra']);
   assert.match(r.stdout + r.stderr, /Unknown profile/);
 });
+
+test('updater check prints JSON status', async () => {
+  const r = await runAgent('updater', ['check', '--json'], 20000);
+  let data;
+  assert.doesNotThrow(() => { data = JSON.parse(r.stdout); }, `expected JSON, got: ${r.stdout.slice(0, 200)}`);
+  assert.ok(data.current, 'expected a current version');
+  // Offline environments get an error field instead of release info — both fine.
+  if (!data.error) {
+    assert.ok(typeof data.updateAvailable === 'boolean');
+  }
+});

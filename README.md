@@ -142,6 +142,17 @@ pegboard vnc-quality client novnc              # prints noVNC settings (compress
 
 The dashboard has the same control: **VNC Quality** card with Low / Medium / Max buttons. The desktop/mobile app will read this setting and apply it to its embedded viewer.
 
+## Auto-update
+
+The desktop app checks GitHub Releases for a newer version and can install it in one click:
+
+```bash
+pegboard update check     # compare installed vs latest release
+pegboard update update    # download the latest DMG and open the installer
+```
+
+The dashboard does the same quietly on launch (⬆ **Updates** button in the header to check manually).
+
 ## Joining a mesh (pairing)
 
 Pairing works like joining a group chat. On the host:

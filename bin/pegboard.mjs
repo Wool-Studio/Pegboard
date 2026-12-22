@@ -39,6 +39,7 @@ const DOMAINS = {
   sync:      { agent: 'network-sync',   desc: 'Network sync (push <file> --peer <name> / list / status)' },
   plugins:   { agent: 'plugin-manager', desc: 'Routing plugins & custom forwarding (list/enable/disable/add/remove/forward)' },
   'vnc-quality': { agent: 'vnc-quality', desc: 'VNC quality profiles (list/get/set/client)' },
+  update:      { agent: 'updater',          desc: 'Self-update (check / update)' },
   join:      { agent: 'join-agent',     desc: 'Onboarding (create <group> / join <invite> / status)' },
   deps:      { agent: 'auto-install',   desc: 'Dependency check & install (check/install)' },
   topology:  { agent: 'topology-agent', desc: 'Topology analysis (analyze/set <type>/health-check/status)' },
@@ -175,6 +176,13 @@ async function main() {
 
   if (cmd === 'status') { await cmdStatus(); return; }
   if (cmd === 'gui') { await cmdGui(); return; }
+  if (cmd === 'update') {
+    const passArgs = args.slice(1);
+    const script = path.join(ROOT, 'src', 'updater', 'agent.mjs');
+    const proc = spawn(process.execPath, [script, ...passArgs], { stdio: 'inherit', cwd: ROOT });
+    proc.on('exit', (code) => process.exit(code ?? 0));
+    return;
+  }
 
   const domain = DOMAINS[cmd];
   if (!domain) {

@@ -1,0 +1,43 @@
+name: Pegboard
+options:
+  bundleIdPrefix: studio.pegboard
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Pegboard:
+    type: application
+    platform: iOS
+    sources:
+      - PegboardApp
+    info:
+      path: PegboardApp/Info.plist
+      properties:
+        CFBundleDisplayName: Pegboard
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchStoryboardName: LaunchScreen
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: true
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true
+        NSLocalNetworkUsageDescription: "Pegboard connects to your mesh nodes on the local network to show mesh status and tunnels."
+        NSBonjourServices:
+          - _pegboard._tcp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: studio.pegboard.ios
+        INFOPLIST_FILE: PegboardApp/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""

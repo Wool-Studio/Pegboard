@@ -6,3 +6,4 @@ config/forwards/
 config/sync/
 tests/.tmp-*
 .DS_Store
+config/vnc-quality.json

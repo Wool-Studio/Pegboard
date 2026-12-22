@@ -165,6 +165,12 @@ async function cmdCreate(groupName, opts = {}) {
   const network = groupName || DEFAULT_NETWORK;
   const nodeName = opts['host-name'] || hostname();
   const dir = networkDir(network);
+  // Allow overriding the mesh port (e.g. 443 when 655 is blocked by a firewall).
+  const port = parseInt(opts.port || process.env.MESH_PORT || '655', 10);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error('✗ --port must be a TCP port between 1 and 65535');
+    process.exit(1);
+  }
 
   console.log(`=== Creating mesh group "${network}" ===`);
 
@@ -179,7 +185,7 @@ async function cmdCreate(groupName, opts = {}) {
       `Name = ${nodeName}`,
       `AddressFamily = ipv4`,
       `Interface = tun0`,
-      `Port = ${TINC_PORT}`,
+      `Port = ${port}`,
       `Mode = switch`,
       ''
     ].join('\n'));
@@ -191,7 +197,7 @@ async function cmdCreate(groupName, opts = {}) {
   const lanIp = localIPv4s()[0] || '127.0.0.1';
   fs.writeFileSync(path.join(hostsDir, nodeName), [
     `Address = ${lanIp}`,
-    `Port = ${TINC_PORT}`,
+    `Port = ${port}`,
     pubKey ? `PublicKey = ${pubKey}` : '# PublicKey pending — regenerate after keygen',
     ''
   ].join('\n'));
@@ -206,7 +212,7 @@ async function cmdCreate(groupName, opts = {}) {
     hostName: nodeName,
     publicKey: pubKey,          // may be null until keys exist; joiner will still get config
     address: lanIp,
-    port: TINC_PORT,
+    port,
     createdAt: new Date().toISOString(),
     expiresAt: ttlDays > 0
       ? new Date(Date.now() + ttlDays * 86400 * 1000).toISOString()
@@ -216,7 +222,7 @@ async function cmdCreate(groupName, opts = {}) {
 
   console.log('');
   console.log(`Group "${network}" is ready.`);
-  console.log(`This node: ${nodeName} @ ${lanIp}:${TINC_PORT}`);
+  console.log(`This node: ${nodeName} @ ${lanIp}:${port}`);
   if (payload.expiresAt) {
     console.log(`Invite expires: ${payload.expiresAt} (${ttlDays} day${ttlDays === 1 ? '' : 's'})`);
   } else {

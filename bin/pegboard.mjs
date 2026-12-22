@@ -40,6 +40,7 @@ const DOMAINS = {
   plugins:   { agent: 'plugin-manager', desc: 'Routing plugins & custom forwarding (list/enable/disable/add/remove/forward)' },
   'vnc-quality': { agent: 'vnc-quality', desc: 'VNC quality profiles (list/get/set/client)' },
   update:      { agent: 'updater',          desc: 'Self-update (check / update)' },
+  'net-probe': { agent: 'net-probe',        desc: 'Diagnose outbound connectivity (probe / recommend)' },
   join:      { agent: 'join-agent',     desc: 'Onboarding (create <group> / join <invite> / status)' },
   deps:      { agent: 'auto-install',   desc: 'Dependency check & install (check/install)' },
   topology:  { agent: 'topology-agent', desc: 'Topology analysis (analyze/set <type>/health-check/status)' },

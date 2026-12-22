@@ -153,6 +153,21 @@ pegboard update update    # download the latest DMG and open the installer
 
 The dashboard does the same quietly on launch (⬆ **Updates** button in the header to check manually).
 
+## Blocked networks (firewall / VPN blocking)
+
+Some networks block "VPN-like" outbound traffic (UDP/TCP 655, or anything that looks like a tunnel). Pegboard gives you tools to diagnose and work around it:
+
+```bash
+pegboard net-probe probe --ports 655,443   # which ports actually get through?
+pegboard net-probe recommend               # transport suggestions for your situation
+```
+
+Workarounds, in order of preference:
+
+1. **Relay through a reachable peer** — tinc's `IndirectData=true` (the default in our templates) lets nodes reach the mesh *through* another peer. If one machine is on an unblocked network, the rest can join via it.
+2. **Move the mesh port** — if 655 is blocked but 443 isn't: `MESH_PORT=443 pegboard join create my-mesh` (or `--port 443`). The invite advertises the port to joiners automatically.
+3. **TLS-wrapped transport** — if deep packet inspection blocks the protocol itself, wrap the tunnel in TLS on 443. This is the next planned transport layer (open for discussion — see the repo issues).
+
 ## Joining a mesh (pairing)
 
 Pairing works like joining a group chat. On the host:

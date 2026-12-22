@@ -218,3 +218,22 @@ test('updater check prints JSON status', async () => {
     assert.ok(typeof data.updateAvailable === 'boolean');
   }
 });
+
+test('net-probe prints a reachability report', async () => {
+  const r = await runAgent('net-probe', ['probe', '--host', '127.0.0.1', '--ports', '1'], 20000);
+  assert.match(r.stdout, /Net Probe/);
+  assert.match(r.stdout, /tcp\/1: (OPEN|blocked)/);
+});
+
+test('net-probe recommend prints guidance', async () => {
+  const r = await runAgent('net-probe', ['recommend']);
+  assert.match(r.stdout, /recommendation/i);
+});
+
+test('join-agent create accepts a custom port', async () => {
+  const tmp = join(__dirname, '.tmp-tinc-port');
+  const created = await runAgent('join-agent', ['create', 'port-mesh', '--host-name', 'port-host', '--port', '443'], 20000,
+    { TINC_ETC: tmp });
+  assert.match(created.stdout, /:443/);
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+});

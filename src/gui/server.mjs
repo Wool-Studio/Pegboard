@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
+import { encodeInvite } from '../join-agent/agent.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
@@ -134,6 +135,80 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       sendJson(res, 500, { error: String(e.message || e) });
     }
+    return;
+  }
+
+  // --- Join / pairing API (QR + pairing-code flow) --------------------------
+
+  if (url.pathname === '/api/join/create' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const network = String(body.network || '').trim();
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(network)) {
+      sendJson(res, 400, { ok: false, error: 'invalid network name (a-z, 0-9, -, _)' });
+      return;
+    }
+    const hostName = String(body.hostName || '').trim();
+    const args = ['create', network];
+    if (hostName) args.push('--host-name', hostName);
+    const expiresDays = parseInt(body.expiresDays, 10);
+    if (Number.isInteger(expiresDays) && expiresDays >= 0) {
+      args.push('--expires-days', String(expiresDays));
+    }
+    const result = await runAgent('join-agent', args, 30000);
+    if (!result.ok) {
+      sendJson(res, 200, { ok: false, error: result.error || 'invite creation failed', output: result.output });
+      return;
+    }
+    // cmdCreate prints the invite; extract the code from the pegboard:// URL line.
+    const m = (result.output || '').match(/pegboard:\/\/join\?i=([A-Za-z0-9_-]+)/);
+    if (!m) {
+      sendJson(res, 200, { ok: false, error: 'could not parse invite code from join-agent output', output: result.output });
+      return;
+    }
+    const code = m[1];
+    // Decode the invite so the UI can show network/expiry without re-parsing.
+    let invite = null;
+    try { invite = JSON.parse(Buffer.from(code.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')); } catch {}
+    sendJson(res, 200, {
+      ok: true,
+      network,
+      code,
+      url: `pegboard://join?i=${code}`,
+      invite,
+      output: result.output,
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/join/join' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const invite = String(body.invite || '').trim();
+    if (!invite) {
+      sendJson(res, 400, { ok: false, error: 'invite code or pegboard:// URL required' });
+      return;
+    }
+    const name = String(body.name || '').trim();
+    const args = ['join', invite];
+    if (name) args.push('--name', name);
+    const result = await runAgent('join-agent', args, 60000);
+    sendJson(res, 200, result);
+    return;
+  }
+
+  if (url.pathname === '/api/mesh/start' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const network = String(body.network || '').trim() || 'pegboard';
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(network)) {
+      sendJson(res, 400, { ok: false, error: 'invalid network name' });
+      return;
+    }
+    // tincd needs root for the tun interface; try plain first (user may have
+    // passwordless sudo or a pre-started daemon), then surface the result.
+    const result = await runAgent('tinc-client', ['start', '--network', network], 15000);
+    sendJson(res, 200, result);
     return;
   }
 

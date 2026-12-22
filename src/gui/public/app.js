@@ -6,6 +6,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const CARDS = {
   tinc: '#card-tinc',
   peers: '#card-peers',
+  peersRaw: '#card-peers-raw',
   sync: '#card-sync',
   tunnels: '#card-tunnels',
 };
@@ -69,6 +70,74 @@ function logAction(text) {
   list.prepend(li);
 }
 
+// --- Tabs ------------------------------------------------------------------
+
+function switchTab(name) {
+  for (const btn of $$('.tab')) {
+    const on = btn.dataset.tab === name;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+  }
+  for (const panel of $$('.tab-panel')) {
+    panel.hidden = panel.dataset.tab !== name;
+  }
+  try { localStorage.setItem('pegboard-tab', name); } catch {}
+}
+
+for (const btn of $$('.tab')) {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+}
+
+// Restore last tab (deep-link via #logs etc. also works).
+const hashTab = location.hash.replace('#', '');
+const savedTab = ['home', 'services', 'connect', 'logs'].includes(hashTab)
+  ? hashTab
+  : (localStorage.getItem('pegboard-tab') || 'home');
+switchTab(savedTab);
+
+// Hero: "Connect a device" jumps to the Connect tab.
+$('#hero-quick-connect').addEventListener('click', () => switchTab('connect'));
+
+// --- Mesh hero summary ------------------------------------------------------
+
+function renderHero(data) {
+  const dot = $('#mesh-hero [data-dot]');
+  const headline = $('#mesh-headline');
+  const sub = $('#mesh-sub');
+  const tincText = data.tinc?.output || '';
+  const daemonRunning = !/NOT running|not running/i.test(tincText);
+  const peerCount = (data.peers?.output || '').match(/Known peers:\s*(\d+)/)?.[1];
+
+  if (daemonRunning) {
+    dot.className = 'dot ok';
+    headline.textContent = 'Mesh is live';
+    sub.textContent = peerCount !== undefined
+      ? `${peerCount} peer${peerCount === '1' ? '' : 's'} on "${data.network}" · daemon running`
+      : `network "${data.network}" · daemon running`;
+  } else {
+    dot.className = 'dot warn';
+    headline.textContent = 'Mesh is down';
+    sub.textContent = `the tinc daemon is not running for "${data.network}" — start it below or from the Logs tab`;
+  }
+}
+
+$('#hero-start-daemon').addEventListener('click', async () => {
+  const btn = $('#hero-start-daemon');
+  btn.disabled = true;
+  logAction('mesh: starting daemon…');
+  try {
+    const network = $('#network').value.trim() || 'pegboard';
+    // The daemon needs sudo for tun; attempt without and surface the result.
+    const result = await postJson('/api/mesh/start', { network });
+    logAction(`mesh: ${result.ok ? 'daemon started' : 'start failed — ' + (result.output || result.error || '').split('\n')[0]}`);
+    refresh();
+  } catch (e) {
+    logAction(`mesh: error — ${e.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function renderDeps(deps) {
   const list = $('#dep-list');
   const card = $('#card-deps');
@@ -92,46 +161,6 @@ function renderDeps(deps) {
     tag.className = d.installed ? 'dot ok' : 'dot err';
     tag.title = d.installed ? `installed: ${d.path}` : 'missing';
     li.appendChild(tag);
-    list.appendChild(li);
-  }
-}
-
-function renderPlugins(plugins) {
-  const list = $('#plugin-list');
-  list.innerHTML = '';
-  if (!Array.isArray(plugins) || !plugins.length) {
-    list.innerHTML = '<li class="muted">No plugins found in ./plugins/</li>';
-    return;
-  }
-  for (const p of plugins) {
-    const li = document.createElement('li');
-    const name = document.createElement('span');
-    name.className = 'p-name';
-    name.textContent = `${p.displayName}${p.defaultPort ? ` :${p.defaultPort}` : ''}`;
-    const desc = document.createElement('span');
-    desc.className = 'p-desc';
-    desc.textContent = p.description || '';
-    const btn = document.createElement('button');
-    btn.textContent = p.enabled ? 'Enabled' : 'Enable';
-    if (p.enabled) btn.classList.add('on');
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      logAction(`plugin ${p.name}: ${p.enabled ? 'disabling' : 'enabling'}…`);
-      try {
-        const res = await fetch('/api/plugins/toggle', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ name: p.name, enable: !p.enabled }),
-        });
-        const result = await res.json();
-        logAction(`plugin ${p.name}: ${result.ok ? (p.enabled ? 'disabled' : 'enabled') : 'failed'}`);
-        refresh();
-      } catch (e) {
-        logAction(`plugin ${p.name}: error — ${e.message}`);
-        btn.disabled = false;
-      }
-    });
-    li.append(name, desc, btn);
     list.appendChild(li);
   }
 }
@@ -267,11 +296,13 @@ async function refresh() {
     const data = await res.json();
     setCard('tinc', data.tinc);
     setCard('peers', data.peers);
+    setCard('peersRaw', data.peers);
     setCard('sync', data.sync);
     setCard('tunnels', data.tunnels);
     renderDeps(data.deps);
     renderPlugins(data.plugins);
     renderVncQuality(data.vncQuality);
+    renderHero(data);
     $('#last-updated').textContent = `updated ${new Date().toLocaleTimeString()}`;
   } catch (e) {
     logAction(`refresh failed: ${e.message}`);
@@ -405,6 +436,110 @@ async function runUpdate() {
 $('#check-updates').addEventListener('click', () => checkForUpdates());
 // Quiet background check on load so stale installs notice without clicking.
 setTimeout(() => checkForUpdates({ silent: true }), 2000);
+
+// --- Connect: invite + join flow -------------------------------------------
+
+function renderQrInto(el, text) {
+  el.innerHTML = '';
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    const svg = el.querySelector('svg');
+    if (svg) { svg.removeAttribute('width'); svg.removeAttribute('height'); }
+  } catch (e) {
+    el.textContent = 'QR failed to render';
+  }
+}
+
+$('#invite-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = $('#invite-create');
+  const errEl = $('#invite-error');
+  btn.disabled = true;
+  errEl.hidden = true;
+  logAction('invite: generating…');
+  try {
+    const network = $('#invite-network').value.trim() || $('#network').value.trim() || 'pegboard';
+    const payload = { network };
+    const hostName = $('#invite-hostname').value.trim();
+    if (hostName) payload.hostName = hostName;
+    if ($('#invite-no-expiry').checked) payload.expiresDays = 0;
+    const result = await postJson('/api/join/create', payload);
+    if (!result.ok) {
+      errEl.textContent = result.error || 'invite creation failed';
+      errEl.hidden = false;
+      logAction(`invite: failed — ${result.error || 'see logs'}`);
+      return;
+    }
+    logAction(`invite: created for "${result.network}"`);
+    $('#invite-result').hidden = false;
+    renderQrInto($('#invite-qr'), result.url);
+    $('#invite-code').textContent = result.code;
+    $('#invite-expiry').textContent = result.invite?.expiresAt
+      ? `Expires ${new Date(result.invite.expiresAt).toLocaleString()}`
+      : 'Never expires';
+  } catch (e) {
+    errEl.textContent = `error — ${e.message}`;
+    errEl.hidden = false;
+    logAction(`invite: error — ${e.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#invite-copy').addEventListener('click', async () => {
+  const code = $('#invite-code').textContent;
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(`pegboard://join?i=${code}`);
+    $('#invite-copy').textContent = '✓ Copied';
+    setTimeout(() => { $('#invite-copy').textContent = '📋 Copy'; }, 1500);
+  } catch {
+    // Fallback: select the code text.
+    const range = document.createRange();
+    range.selectNodeContents($('#invite-code'));
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  }
+});
+
+$('#join-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = $('#join-submit');
+  const errEl = $('#join-error');
+  const outEl = $('#join-output');
+  const invite = $('#join-code').value.trim();
+  if (!invite) {
+    errEl.textContent = 'paste a pairing code or pegboard:// link first';
+    errEl.hidden = false;
+    return;
+  }
+  btn.disabled = true;
+  errEl.hidden = true;
+  outEl.hidden = true;
+  logAction('join: connecting…');
+  try {
+    const payload = { invite };
+    const name = $('#join-name').value.trim();
+    if (name) payload.name = name;
+    const result = await postJson('/api/join/join', payload);
+    outEl.textContent = (result.output || result.error || '').trim();
+    outEl.hidden = false;
+    logAction(`join: ${result.ok ? 'joined' : 'failed — ' + (result.output || result.error || '').split('\n')[0]}`);
+    if (result.ok) {
+      ev.target.reset();
+      refresh();
+    }
+  } catch (e) {
+    errEl.textContent = `error — ${e.message}`;
+    errEl.hidden = false;
+    logAction(`join: error — ${e.message}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 refresh();
 setInterval(refresh, 30000); // auto-refresh every 30s

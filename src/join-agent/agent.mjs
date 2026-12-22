@@ -19,6 +19,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { renderQrTerminal } from '../vendor/qr.mjs';
 import zlib from 'zlib';
 
@@ -391,9 +392,12 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error('[join] Fatal:', err.message);
-  process.exit(1);
-});
+// Only run the CLI when executed directly (not when imported by the GUI server).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error('[join] Fatal:', err.message);
+    process.exit(1);
+  });
+}
 
 export { cmdCreate, cmdJoin, encodeInvite, decodeInvite };

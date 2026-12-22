@@ -135,27 +135,27 @@ struct DashboardWebView: UIViewRepresentable {
         init(_ parent: DashboardWebView) { self.parent = parent }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            DispatchQueue.main.async { parent.isLoading = true }
+            DispatchQueue.main.async { self.parent.isLoading = true }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            DispatchQueue.main.async { parent.isLoading = false }
+            DispatchQueue.main.async { self.parent.isLoading = false }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            DispatchQueue.main.async { parent.isLoading = false }
+            DispatchQueue.main.async { self.parent.isLoading = false }
             report(error)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            DispatchQueue.main.async { parent.isLoading = false }
+            DispatchQueue.main.async { self.parent.isLoading = false }
             report(error)
         }
 
         private func report(_ error: Error) {
             let ns = error as NSError
             DispatchQueue.main.async {
-                parent.loadError = "Can't reach \(parent.config.url)\n\(ns.localizedDescription)"
+                self.parent.loadError = "Can't reach \(self.parent.config.url)\n\(ns.localizedDescription)"
             }
         }
 

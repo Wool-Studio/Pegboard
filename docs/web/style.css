@@ -301,6 +301,37 @@ main { padding-top: 18px; }
   .plugin-list .p-desc { grid-area: desc; }
   .plugin-list li button { grid-area: btn; justify-self: end; }
 }
+/* --- Foldable / keyboard ergonomics (iPhone Duo etc.) ---------------------- */
+/* Prevent iOS from auto-zooming on focus: text inputs need >= 16px on touch. */
+@media (pointer: coarse) {
+  input[type="text"], input[type="number"], textarea, select { font-size: 16px; }
+}
+
+/* Safe-area insets for notched / rounded displays. */
+header {
+  padding-left: max(24px, env(safe-area-inset-left));
+  padding-right: max(24px, env(safe-area-inset-right));
+}
+main, footer { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+
+/* Dynamic viewport height where supported: keeps the layout correct while
+   the soft keyboard is open. */
+body { min-height: 100dvh; }
+
+/* When the soft keyboard is open, the sticky header would cover content;
+   let it scroll away instead. */
+html.kb-open header { position: static; }
+
+/* Folded / short-viewport compact mode (iPhone Duo folded like a laptop
+   shows roughly half the screen). */
+html.compact header { padding-top: 8px; padding-bottom: 8px; }
+html.compact .brand-text small { display: none; }
+html.compact main { padding-top: 10px; }
+html.compact .card { padding: 12px; }
+html.compact .card h2 { margin-bottom: 8px; }
+html.compact .tabs { padding-top: 6px; }
+html.compact .hero { padding: 12px 14px; margin-bottom: 12px; }
+
 /* --- Web console additions ------------------------------------------------ */
 .web-banner {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;

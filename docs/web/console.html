@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#0d1117" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -37,7 +37,7 @@
   </div>
   <div class="controls">
     <label for="network">Network</label>
-    <input id="network" type="text" value="pegboard" spellcheck="false" />
+    <input id="network" type="text" value="pegboard" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="go" />
     <button id="refresh" title="Refresh status">↻ Refresh</button>
     <button id="check-updates" title="Check for updates">⬆ Updates</button>
     <span id="last-updated" class="muted"></span>
@@ -118,10 +118,10 @@
         <details id="add-plugin-form-wrap">
           <summary>+ Add custom service</summary>
           <form id="add-plugin-form" class="add-form">
-            <input id="plugin-name" type="text" placeholder="name (e.g. ollama)" required pattern="[a-z0-9][a-z0-9_-]*" />
-            <input id="plugin-display" type="text" placeholder="display name (optional)" />
-            <input id="plugin-port" type="number" placeholder="port (e.g. 11434)" min="1" max="65535" required />
-            <input id="plugin-host" type="text" placeholder="target host on mesh (optional)" />
+            <input id="plugin-name" type="text" placeholder="name (e.g. ollama)" required pattern="[a-z0-9][a-z0-9_-]*" autocorrect="off" autocapitalize="off" enterkeyhint="go" />
+            <input id="plugin-display" type="text" placeholder="display name (optional)" autocorrect="off" autocapitalize="off" />
+            <input id="plugin-port" type="number" placeholder="port (e.g. 11434)" min="1" max="65535" required inputmode="numeric" />
+            <input id="plugin-host" type="text" placeholder="target host on mesh (optional)" autocorrect="off" autocapitalize="off" enterkeyhint="go" />
             <button type="submit">Add</button>
           </form>
         </details>
@@ -142,8 +142,8 @@
         <h2><span class="card-icon">📣</span>Invite a device</h2>
         <p class="card-hint muted">Create a short-lived invite. Scan the QR or send the pairing code — the joining device connects from anywhere.</p>
         <form id="invite-form" class="add-form">
-          <input id="invite-network" type="text" placeholder="network name (default: current)" value="" />
-          <input id="invite-hostname" type="text" placeholder="this node's name (optional)" />
+          <input id="invite-network" type="text" placeholder="network name (default: current)" value="" autocorrect="off" autocapitalize="off" enterkeyhint="go" />
+          <input id="invite-hostname" type="text" placeholder="this node's name (optional)" autocorrect="off" autocapitalize="off" />
           <label class="checkline"><input id="invite-no-expiry" type="checkbox" /> never expire</label>
           <button type="submit" id="invite-create">Generate invite</button>
         </form>
@@ -161,8 +161,8 @@
         <h2><span class="card-icon">📥</span>Join a mesh</h2>
         <p class="card-hint muted">Paste a pairing code (or a <code>pegboard://join?i=…</code> link) from another device, or scan its QR with the mobile app.</p>
         <form id="join-form" class="add-form">
-          <textarea id="join-code" rows="3" placeholder="pegboard://join?i=… or raw code" spellcheck="false"></textarea>
-          <input id="join-name" type="text" placeholder="this device's name (optional)" />
+          <textarea id="join-code" rows="3" placeholder="pegboard://join?i=… or raw code" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="go"></textarea>
+          <input id="join-name" type="text" placeholder="this device's name (optional)" autocorrect="off" autocapitalize="words" />
           <button type="submit" id="join-submit">Join mesh</button>
         </form>
         <pre id="join-output" class="output join-output" hidden></pre>
@@ -197,6 +197,7 @@
 </footer>
 
 <script src="./store.js"></script>
+<script src="./keyboard.js"></script>
 <script src="./qrcode.js"></script>
 <script src="./api.js"></script>
 <script>

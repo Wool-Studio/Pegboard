@@ -18,6 +18,7 @@
  *   pegboard research <cmd>    Researcher agent (discover/connectivity/topology/validate)
  *   pegboard docs <cmd>        Writer agent (generate/setup/architecture/troubleshooting)
  *   pegboard gui               Launch the web dashboard
+ *   pegboard mcp               Run the local MCP server (stdio) for MCP-capable apps
  *   pegboard help [domain]     Show help for a domain or overall usage
  */
 
@@ -49,7 +50,7 @@ const DOMAINS = {
   docs:      { agent: 'writer',         desc: 'Doc generation (generate/setup/architecture/troubleshooting)' },
 };
 
-const SPECIAL = ['status', 'gui', 'help'];
+const SPECIAL = ['status', 'gui', 'mcp', 'help'];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -100,6 +101,7 @@ Usage: pegboard <command> [args...]
 Commands:
   status           Overall dashboard (tinc, peers, sync, tunnels, deps, plugins)
   gui              Launch the web dashboard at http://127.0.0.1:4173/
+  mcp              Run the local MCP server (stdio) for MCP-capable apps
   help [domain]    Show help for a domain or overall usage
 
 Domain commands (pass args through to the agent):`);
@@ -169,6 +171,13 @@ async function cmdGui() {
   proc.on('exit', (code) => process.exit(code ?? 0));
 }
 
+async function cmdMcp() {
+  // MCP speaks JSON-RPC over stdio — nothing must be printed to stdout.
+  const mcpScript = path.join(ROOT, 'src', 'mcp-agent', 'agent.mjs');
+  const proc = spawn(process.execPath, [mcpScript], { stdio: 'inherit', cwd: ROOT });
+  proc.on('exit', (code) => process.exit(code ?? 0));
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const cmd = args[0];
@@ -177,6 +186,7 @@ async function main() {
 
   if (cmd === 'status') { await cmdStatus(); return; }
   if (cmd === 'gui') { await cmdGui(); return; }
+  if (cmd === 'mcp') { await cmdMcp(); return; }
   if (cmd === 'update') {
     const passArgs = args.slice(1);
     const script = path.join(ROOT, 'src', 'updater', 'agent.mjs');

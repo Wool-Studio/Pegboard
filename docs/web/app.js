@@ -65,7 +65,9 @@ function setCard(key, result, headlineOverride) {
       display = [prefix, summary].filter(Boolean).join('\n');
     } catch { /* keep raw */ }
   }
-  output.textContent = display;
+  // Cards without a raw-output element (peers, sync, tunnels) only show the
+  // status line; never crash on those.
+  if (output) output.textContent = display;
 }
 
 function logAction(text) {

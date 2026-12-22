@@ -65,6 +65,31 @@ pegboard deps check
 
 Domains: `daemon`, `tunnels`, `peers`, `sync`, `plugins`, `join`, `deps`, `topology`, `data`, `research`, `docs`. Run `pegboard help <domain>` for the full subcommand list of each.
 
+## Local MCP server (self-hosted tailscale for your apps)
+
+`pegboard mcp` runs a zero-dependency [Model Context Protocol](https://modelcontextprotocol.io) server over stdio, so any MCP-capable app — Claude Desktop, OpenClaw, IDE agents, scripts — can treat your mesh like a self-hosted tailscale: check status, start/stop the daemon, list or scan peers, create join invites, join remote meshes, forward ports through the mesh, and more.
+
+```bash
+pegboard mcp    # speaks JSON-RPC over stdio; point an MCP client at it
+```
+
+Example MCP client config (Claude Desktop / any stdio client):
+
+```json
+{
+  "mcpServers": {
+    "pegboard": {
+      "command": "node",
+      "args": ["/path/to/pegboard/src/mcp-agent/agent.mjs"]
+    }
+  }
+}
+```
+
+**Tools exposed (22):** `mesh_status`, `mesh_start`, `mesh_stop`, `peers_list`, `peers_scan`, `invite_create`, `mesh_join`, `join_status`, `plugins_list`, `plugin_enable`, `plugin_disable`, `plugin_add`, `plugin_remove`, `forward_start`, `forward_stop`, `forward_list`, `vnc_quality_get`, `vnc_quality_set`, `deps_check`, `deps_install`, `update_check`, `net_probe`.
+
+All tool calls run on the machine hosting the server with your user privileges — treat a exposed MCP endpoint like root shell access on that node.
+
 ## The GUI
 
 `src/gui/server.mjs` serves a static dashboard (`src/gui/public/`) on port **4173** (override with `GUI_PORT`). It polls each agent CLI and renders:

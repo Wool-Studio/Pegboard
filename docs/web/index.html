@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#0d1117" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -66,11 +66,11 @@
   <div class="pair-card">
     <div class="row">
       <label for="pair-code">Pairing code or node URL</label>
-      <textarea id="pair-code" placeholder="pegboard://join?i=…  or  http://192.168.1.10:4173" spellcheck="false"></textarea>
+      <textarea id="pair-code" placeholder="pegboard://join?i=…  or  http://192.168.1.10:4173" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="go"></textarea>
     </div>
     <div class="row">
       <label for="pair-name">This device's name (optional)</label>
-      <input id="pair-name" type="text" placeholder="e.g. Addy's iPhone" />
+      <input id="pair-name" type="text" placeholder="e.g. Addy's iPhone" autocorrect="off" autocapitalize="words" />
     </div>
     <p class="pair-error" id="pair-error"></p>
     <button class="primary" id="pair-connect">Connect</button>
@@ -88,6 +88,7 @@
 </div>
 
 <script src="./store.js"></script>
+<script src="./keyboard.js"></script>
 <script>
 // Decode an invite code (base64url, optionally zlib-deflated) client-side.
 async function decodeInviteClient(code) {
@@ -176,8 +177,15 @@ if ('serviceWorker' in navigator) {
     }
   });
 
-  // Auto-focus + support paste-to-connect
-  $('pair-code').focus();
+  // ?node=http://host:port connects straight to that node (QR codes, bookmarks,
+  // and other apps deep-linking into the console).
+  const nodeParam = new URLSearchParams(location.search).get('node');
+  if (nodeParam && /^https?:\/\/[^\s]+$/i.test(nodeParam)) {
+    openConsole(nodeParam.replace(/\/+$/, ''), new URLSearchParams(location.search).get('label') || '');
+  } else {
+    // Auto-focus + support paste-to-connect
+    $('pair-code').focus();
+  }
   renderSaved();
 })();
 </script>

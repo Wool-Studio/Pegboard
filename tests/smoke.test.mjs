@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import fs from 'node:fs';
@@ -236,4 +236,89 @@ test('join-agent create accepts a custom port', async () => {
     { TINC_ETC: tmp });
   assert.match(created.stdout, /:443/);
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+});
+
+// ---------------------------------------------------------------------------
+// MCP server (src/mcp-agent) — stdio JSON-RPC handshake + tool calls
+// ---------------------------------------------------------------------------
+const MCP_AGENT = join(SRC, 'mcp-agent', 'agent.mjs');
+
+function mcpCall(requests, { timeoutMs = 30000, env = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [MCP_AGENT], {
+      cwd: SRC,
+      env: { ...process.env, ...env },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    let out = '';
+    const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('mcp call timeout')); }, timeoutMs);
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.on('close', () => {
+      clearTimeout(timer);
+      const messages = out.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      resolve(messages);
+    });
+    proc.on('error', reject);
+    for (const req of requests) proc.stdin.write(JSON.stringify(req) + '\n');
+    proc.stdin.end();
+  });
+}
+
+const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'smoke-test', version: '1.0' } } };
+
+test('mcp-agent initialize handshake + tools/list', async () => {
+  const msgs = await mcpCall([
+    INIT,
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  ]);
+  const init = msgs.find((m) => m.id === 1);
+  assert.equal(init.result.serverInfo.name, 'pegboard');
+  assert.ok(init.result.capabilities.tools);
+  const list = msgs.find((m) => m.id === 2);
+  assert.ok(list.result.tools.length >= 20, `expected >=20 tools, got ${list.result.tools.length}`);
+  const names = list.result.tools.map((t) => t.name);
+  for (const expected of ['mesh_status', 'mesh_start', 'invite_create', 'mesh_join', 'plugins_list', 'forward_start', 'vnc_quality_set', 'deps_check', 'net_probe']) {
+    assert.ok(names.includes(expected), `missing tool: ${expected}`);
+  }
+});
+
+test('mcp-agent tools/call vnc_quality_get returns profile JSON', async () => {
+  const msgs = await mcpCall([
+    INIT,
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'vnc_quality_get', arguments: {} } },
+  ]);
+  const call = msgs.find((m) => m.id === 2);
+  assert.ok(call.result.content[0].text);
+  const data = JSON.parse(call.result.content[0].text);
+  assert.ok(['low', 'medium', 'max'].includes(data.profile));
+});
+
+test('mcp-agent unknown tool returns JSON-RPC error', async () => {
+  const msgs = await mcpCall([
+    INIT,
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'no_such_tool', arguments: {} } },
+  ]);
+  const call = msgs.find((m) => m.id === 2);
+  assert.equal(call.error.code, -32602);
+});
+
+test('mcp-agent invite_create returns a decodable pairing code', async () => {
+  const tmp = join(__dirname, '.tmp-tinc-mcp');
+  try {
+    const msgs = await mcpCall([
+      INIT,
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'invite_create', arguments: { network: 'mcp-smoke', expires_days: 1 } } },
+    ], { env: { TINC_ETC: tmp }, timeoutMs: 45000 });
+    const call = msgs.find((m) => m.id === 2);
+    assert.ok(!call.result.isError, `invite_create failed: ${call.result.content[0].text}`);
+    const data = JSON.parse(call.result.content[0].text);
+    assert.equal(data.network, 'mcp-smoke');
+    assert.match(data.url, /^pegboard:\/\/join\?i=[A-Za-z0-9_-]+$/);
+    assert.ok(data.invite, 'invite payload should be decoded');
+    assert.equal(data.invite.network, 'mcp-smoke');
+    assert.ok(data.invite.expiresAt, 'invite should carry an expiry');
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+  }
 });

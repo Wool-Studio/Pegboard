@@ -136,6 +136,129 @@ function renderPlugins(plugins) {
   }
 }
 
+async function postJson(endpoint, payload) {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+function renderPlugins(plugins) {
+  const list = $('#plugin-list');
+  list.innerHTML = '';
+  if (!Array.isArray(plugins) || !plugins.length) {
+    list.innerHTML = '<li class="muted">No plugins found in ./plugins/</li>';
+    return;
+  }
+  for (const p of plugins) {
+    const li = document.createElement('li');
+    li.classList.add('plugin-row');
+
+    const top = document.createElement('div');
+    top.className = 'p-top';
+    const name = document.createElement('span');
+    name.className = 'p-name';
+    name.textContent = `${p.displayName}${p.defaultPort ? ` :${p.defaultPort}` : ''}`;
+    if (p.custom) {
+      const tag = document.createElement('span');
+      tag.className = 'p-tag';
+      tag.textContent = 'custom';
+      name.appendChild(tag);
+    }
+    const desc = document.createElement('span');
+    desc.className = 'p-desc';
+    desc.textContent = p.description || '';
+    top.append(name, desc);
+
+    const actions = document.createElement('div');
+    actions.className = 'p-actions';
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.textContent = p.enabled ? 'Enabled' : 'Enable';
+    if (p.enabled) toggleBtn.classList.add('on');
+    toggleBtn.addEventListener('click', async () => {
+      toggleBtn.disabled = true;
+      logAction(`plugin ${p.name}: ${p.enabled ? 'disabling' : 'enabling'}…`);
+      try {
+        const result = await postJson('/api/plugins/toggle', { name: p.name, enable: !p.enabled });
+        logAction(`plugin ${p.name}: ${result.ok ? (p.enabled ? 'disabled' : 'enabled') : 'failed'}`);
+        refresh();
+      } catch (e) {
+        logAction(`plugin ${p.name}: error — ${e.message}`);
+        toggleBtn.disabled = false;
+      }
+    });
+    actions.appendChild(toggleBtn);
+
+    // Forward button: make the service reachable on a local port through the mesh.
+    const fwdBtn = document.createElement('button');
+    fwdBtn.textContent = 'Forward';
+    fwdBtn.addEventListener('click', async () => {
+      fwdBtn.disabled = true;
+      const host = prompt(`Forward ${p.displayName} — target host on the mesh (peer tinc IP, blank = ${p.defaultTargetHost || 'local'}):`, p.defaultTargetHost || '');
+      if (host === null) { fwdBtn.disabled = false; return; }
+      logAction(`plugin ${p.name}: starting forward…`);
+      try {
+        const result = await postJson('/api/plugins/forward', { name: p.name, host });
+        logAction(`plugin ${p.name}: ${result.ok ? 'forwarding' : 'failed — ' + (result.output || '').split('\n')[0]}`);
+        refresh();
+      } catch (e) {
+        logAction(`plugin ${p.name}: error — ${e.message}`);
+      } finally {
+        fwdBtn.disabled = false;
+      }
+    });
+    actions.appendChild(fwdBtn);
+
+    if (p.custom) {
+      const rmBtn = document.createElement('button');
+      rmBtn.textContent = 'Remove';
+      rmBtn.classList.add('danger');
+      rmBtn.addEventListener('click', async () => {
+        if (!confirm(`Remove custom plugin ${p.name}?`)) return;
+        logAction(`plugin ${p.name}: removing…`);
+        try {
+          const result = await postJson('/api/plugins/remove', { name: p.name });
+          logAction(`plugin ${p.name}: ${result.ok ? 'removed' : 'failed'}`);
+          refresh();
+        } catch (e) {
+          logAction(`plugin ${p.name}: error — ${e.message}`);
+        }
+      });
+      actions.appendChild(rmBtn);
+    }
+
+    li.append(top, actions);
+    list.appendChild(li);
+  }
+}
+
+$('#add-plugin-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const payload = {
+    name: $('#plugin-name').value.trim(),
+    port: Number($('#plugin-port').value),
+  };
+  const display = $('#plugin-display').value.trim();
+  const host = $('#plugin-host').value.trim();
+  if (display) payload.display = display;
+  if (host) payload.host = host;
+  logAction(`plugins: adding "${payload.name}" (tcp/${payload.port})…`);
+  try {
+    const result = await postJson('/api/plugins/add', payload);
+    logAction(`plugins: ${result.ok ? 'added' : 'failed — ' + (result.output || '').split('\n')[0]}`);
+    if (result.ok) {
+      ev.target.reset();
+      $('#add-plugin-form-wrap').open = false;
+      refresh();
+    }
+  } catch (e) {
+    logAction(`plugins: error — ${e.message}`);
+  }
+});
+
 async function refresh() {
   const network = $('#network').value.trim() || 'pegboard';
   $('#refresh').disabled = true;

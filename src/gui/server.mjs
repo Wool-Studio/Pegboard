@@ -169,6 +169,78 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/plugins/add' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const name = String(body.name || '').trim();
+    const port = parseInt(body.port, 10);
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(name)) {
+      sendJson(res, 400, { ok: false, error: 'invalid plugin name (a-z, 0-9, -, _)' });
+      return;
+    }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      sendJson(res, 400, { ok: false, error: 'port must be 1-65535' });
+      return;
+    }
+    const args = ['add', name, '--port', String(port)];
+    const listenPort = parseInt(body.listenPort, 10);
+    if (Number.isInteger(listenPort) && listenPort >= 1 && listenPort <= 65535) {
+      args.push('--listen-port', String(listenPort));
+    }
+    if (body.display) args.push('--display', String(body.display).slice(0, 80));
+    if (body.description) args.push('--description', String(body.description).slice(0, 200));
+    if (body.host) args.push('--host', String(body.host).slice(0, 100));
+    const result = await runAgent('plugin-manager', args);
+    sendJson(res, 200, result);
+    return;
+  }
+
+  if (url.pathname === '/api/plugins/remove' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const name = String(body.name || '');
+    if (!/^[a-z0-9_-]+$/i.test(name)) {
+      sendJson(res, 400, { ok: false, error: 'invalid plugin name' });
+      return;
+    }
+    const result = await runAgent('plugin-manager', ['remove', name]);
+    sendJson(res, 200, result);
+    return;
+  }
+
+  if (url.pathname === '/api/plugins/forward' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const name = String(body.name || '');
+    const host = String(body.host || '').trim();
+    if (!/^[a-z0-9_-]+$/i.test(name)) {
+      sendJson(res, 400, { ok: false, error: 'invalid plugin name' });
+      return;
+    }
+    if (host && !/^[\w.\-:]+$/.test(host)) {
+      sendJson(res, 400, { ok: false, error: 'invalid target host' });
+      return;
+    }
+    const args = ['forward', name, '--background'];
+    if (host) args.push('--host', host);
+    const result = await runAgent('plugin-manager', args);
+    sendJson(res, 200, result);
+    return;
+  }
+
+  if (url.pathname === '/api/plugins/forward-stop' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const name = String(body.name || '');
+    if (!/^[a-z0-9_-]+$/i.test(name)) {
+      sendJson(res, 400, { ok: false, error: 'invalid plugin name' });
+      return;
+    }
+    const result = await runAgent('plugin-manager', ['forward-stop', name]);
+    sendJson(res, 200, result);
+    return;
+  }
+
   if (url.pathname.startsWith('/api/')) {
     sendJson(res, 404, { error: 'unknown endpoint' });
     return;

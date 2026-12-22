@@ -19,9 +19,12 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { renderQrTerminal } from '../vendor/qr.mjs';
+import zlib from 'zlib';
 
 const DEFAULT_NETWORK = process.env.MESH_NETWORK || 'pegboard';
 const TINC_PORT = parseInt(process.env.MESH_PORT || '655', 10);
+const DEFAULT_INVITE_TTL_DAYS = 7;
 // Where tinc keeps per-network config. On macOS brew installs to /usr/local/etc or
 // /opt/homebrew/etc; we prefer an explicit override, then the standard paths.
 function tincEtcRoot() {
@@ -120,7 +123,11 @@ async function readPublicKey(networkDirPath) {
 
 function encodeInvite(payload) {
   const json = JSON.stringify(payload);
-  return Buffer.from(json, 'utf8').toString('base64url');
+  const raw = Buffer.from(json, 'utf8').toString('base64url');
+  // Keep the QR small: if deflating helps (it does once a PEM key is in the
+  // payload), ship the compressed form. decodeInvite falls back to plain JSON.
+  const deflated = Buffer.from(zlib.deflateSync(Buffer.from(json, 'utf8'), { level: 9 })).toString('base64url');
+  return deflated.length < raw.length ? deflated : raw;
 }
 
 function decodeInvite(code) {
@@ -128,11 +135,26 @@ function decodeInvite(code) {
   let c = code.trim();
   const m = c.match(/[?&]i=([^&\s]+)/);
   if (m) c = m[1];
+  let payload;
   try {
-    return JSON.parse(Buffer.from(c, 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(c, 'base64url').toString('utf8'));
   } catch {
-    throw new Error('Invalid invite code');
+    // Not plain JSON — try the deflated v2 encoding.
+    try {
+      payload = JSON.parse(zlib.inflateSync(Buffer.from(c, 'base64url')).toString('utf8'));
+    } catch {
+      throw new Error('Invalid invite code');
+    }
   }
+
+  // Issue #2: invites expire (default 7 days) so leaked codes stop working.
+  if (payload.expiresAt) {
+    const expiresAt = new Date(payload.expiresAt).getTime();
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+      throw new Error('Invite expired — ask the host for a new one');
+    }
+  }
+  return payload;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +196,10 @@ async function cmdCreate(groupName, opts = {}) {
     ''
   ].join('\n'));
 
-  // 4. Build the invite for others to join
+  // 4. Build the invite for others to join (expires after TTL days)
+  const ttlDays = opts['expires-days'] !== undefined
+    ? Math.max(0, parseInt(opts['expires-days'], 10) || 0)
+    : DEFAULT_INVITE_TTL_DAYS;
   const payload = {
     v: 1,
     network,
@@ -182,13 +207,21 @@ async function cmdCreate(groupName, opts = {}) {
     publicKey: pubKey,          // may be null until keys exist; joiner will still get config
     address: lanIp,
     port: TINC_PORT,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    expiresAt: ttlDays > 0
+      ? new Date(Date.now() + ttlDays * 86400 * 1000).toISOString()
+      : null
   };
   const code = encodeInvite(payload);
 
   console.log('');
   console.log(`Group "${network}" is ready.`);
   console.log(`This node: ${nodeName} @ ${lanIp}:${TINC_PORT}`);
+  if (payload.expiresAt) {
+    console.log(`Invite expires: ${payload.expiresAt} (${ttlDays} day${ttlDays === 1 ? '' : 's'})`);
+  } else {
+    console.log('Invite expiry: disabled (--expires-days 0)');
+  }
   console.log('');
   console.log('Share this invite so others can join (like a group-chat link):');
   console.log('');
@@ -197,6 +230,19 @@ async function cmdCreate(groupName, opts = {}) {
   console.log('Or the raw code:');
   console.log(`  ${code}`);
   console.log('');
+  const showQr = opts.qr || process.stdout.isTTY;
+  if (showQr) {
+    try {
+      console.log('Scan to join:');
+      console.log('');
+      for (const line of renderQrTerminal(`pegboard://join?i=${code}`)) {
+        console.log('  ' + line);
+      }
+      console.log('');
+    } catch (e) {
+      console.log(`(QR rendering failed: ${e.message})`);
+    }
+  }
   console.log('On this machine, start the mesh with:');
   console.log(`  sudo tincd -n ${network}   (or: pegboard daemon start --network ${network})`);
 
@@ -329,11 +375,12 @@ async function main() {
       console.log('');
       console.log('Commands:');
       console.log('  create <group> [--host-name X]   Create a group and print a join invite');
+      console.log('                                    [--expires-days N (default 7, 0=never)] [--qr]');
       console.log('  join <code-or-url> [--name X]    Join a group with an invite code');
       console.log('  status [--network X]             Show mesh + daemon status');
       console.log('');
       console.log('Example:');
-      console.log('  pegboard join create my-mesh        # prints pegboard://join?i=...');
+      console.log('  pegboard join create my-mesh        # prints pegboard://join?i=... + QR (expires in 7 days)');
       console.log('  pegboard join "pegboard://join?i=..." --name laptop');
   }
 }

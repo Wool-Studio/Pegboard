@@ -2,6 +2,12 @@
 
 A tinc-based mesh VPN with a local web dashboard for managing peers, tunnels, and routed services across distributed nodes.
 
+## Download (macOS)
+
+**[⬇ Download Pegboard Mesh Console for macOS (.dmg)](https://github.com/Wool-Studio/Pegboard/releases/tag/v0.2.0)**
+
+Open the DMG and drag the app into Applications. The build is ad-hoc signed but not notarized, so on first open right-click → **Open** if Gatekeeper warns. Requires macOS 12+.
+
 ## What it does
 
 - **Secure mesh networking** over [tinc](https://www.tinc-vpn.org/) — encrypted peer-to-peer overlay with automatic discovery
@@ -85,6 +91,29 @@ Plugins live in `plugins/<name>/plugin.json` and declare how a service is routed
 
 Built-in plugins: **SSH** (TCP 22) and **VNC / screen sharing** (TCP 5900). Enable/disable via the GUI or CLI:
 
+### Custom service forwarding
+
+Forward any service you run — openclaw, ollama, a VS Code tunnel, anything — through the mesh so it's reachable like it's local:
+
+```bash
+# Register a custom service (persisted in config/plugins.d/)
+pegboard plugins add ollama --port 11434 --display "Ollama"
+
+# Enable it, then forward a peer's service to your localhost
+pegboard plugins enable ollama
+pegboard plugins forward ollama --host <peer-tinc-ip>          # foreground (Ctrl-C to stop)
+pegboard plugins forward ollama --host <peer-tinc-ip> --background
+pegboard plugins forward-list                                   # what's running
+pegboard plugins forward-stop ollama
+
+# Remove a custom service later
+pegboard plugins remove ollama
+```
+
+The dashboard has the same controls: **Routing Plugins → + Add custom service**, plus per-plugin **Forward** / **Remove** buttons.
+
+### Built-in plugins
+
 ```bash
 pegboard plugins list           # show all plugins + state
 pegboard plugins enable ssh     # route SSH through the mesh
@@ -92,6 +121,22 @@ pegboard plugins disable vnc    # stop routing VNC
 ```
 
 State is stored in `config/plugins.json` (gitignored — runtime state, not source).
+
+## Joining a mesh (pairing)
+
+Pairing works like joining a group chat. On the host:
+
+```bash
+pegboard join create my-mesh
+```
+
+This prints a `pegboard://join?i=…` invite **with a terminal QR code** and an **expiry (7 days by default**, override with `--expires-days N`, disable with `--expires-days 0`). Expired invites are rejected on join, so leaked codes stop working. On the guest:
+
+```bash
+pegboard join "pegboard://join?i=…" --name laptop
+```
+
+Or just scan the QR with your phone to copy the link.
 
 ## macOS DMG packaging
 

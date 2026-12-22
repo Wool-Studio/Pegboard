@@ -117,3 +117,66 @@ test('data-highway requires peer for list-files', async () => {
   const r = await runAgent('data-highway', ['list-files']);
   assert.match(r.stdout + r.stderr, /[Pp]eer required/);
 });
+
+test('join-agent invites carry a 7-day expiry by default', async () => {
+  const tmp = join(__dirname, '.tmp-tinc-expiry');
+  const created = await runAgent('join-agent', ['create', 'expiry-mesh', '--host-name', 'expiry-host'], 20000,
+    { TINC_ETC: tmp });
+  assert.match(created.stdout, /Invite expires:/);
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+});
+
+test('join-agent rejects an expired invite', async () => {
+  const tmp = join(__dirname, '.tmp-tinc-expired');
+  const created = await runAgent('join-agent', ['create', 'expired-mesh', '--host-name', 'expired-host', '--expires-days', '0'], 20000,
+    { TINC_ETC: tmp });
+  const code = (created.stdout.match(/i=([A-Za-z0-9_-]+)/) || [])[1];
+  assert.ok(code, 'expected an invite code');
+
+  // Rewrite the invite with a past expiry, then try to join with it.
+  // Codes may be plain JSON or deflated — decode accordingly and re-encode.
+  const zlib = await import('node:zlib');
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(code, 'base64url').toString('utf8'));
+  } catch {
+    payload = JSON.parse(zlib.inflateSync(Buffer.from(code, 'base64url')).toString('utf8'));
+  }
+  payload.expiresAt = new Date(Date.now() - 3600 * 1000).toISOString();
+  const stale = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+
+  const joined = await runAgent('join-agent', ['join', `pegboard://join?i=${stale}`, '--name', 'late-joiner'], 20000,
+    { TINC_ETC: tmp + '-b' });
+  assert.match(joined.stdout + joined.stderr, /expired/i);
+  for (const d of [tmp, tmp + '-b']) {
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
+  }
+});
+
+test('plugin-manager add/remove custom service plugin', async () => {
+  const customDir = join(__dirname, '.tmp-custom-plugins');
+  const env = { PEGBOARD_CUSTOM_PLUGINS: customDir };
+
+  const added = await runAgent('plugin-manager', ['add', 'ollama', '--port', '11434', '--display', 'Ollama'], 15000, env);
+  assert.match(added.stdout, /Added custom plugin: ollama/);
+
+  const listed = await runAgent('plugin-manager', ['list', '--json'], 15000, env);
+  const data = JSON.parse(listed.stdout);
+  const ollama = data.plugins.find((p) => p.name === 'ollama');
+  assert.ok(ollama, 'ollama plugin should be listed');
+  assert.equal(ollama.custom, true);
+  assert.equal(ollama.defaultPort, 11434);
+
+  const removed = await runAgent('plugin-manager', ['remove', 'ollama'], 15000, env);
+  assert.match(removed.stdout, /Removed custom plugin: ollama/);
+  try { fs.rmSync(customDir, { recursive: true, force: true }); } catch {}
+});
+
+test('plugin-manager rejects invalid custom plugin names/ports', async () => {
+  const customDir = join(__dirname, '.tmp-custom-plugins-bad');
+  const env = { PEGBOARD_CUSTOM_PLUGINS: customDir };
+
+  const bad = await runAgent('plugin-manager', ['add', 'ollama', '--port', 'not-a-port'], 15000, env);
+  assert.match(bad.stdout + bad.stderr, /must be a TCP port/i);
+  try { fs.rmSync(customDir, { recursive: true, force: true }); } catch {}
+});

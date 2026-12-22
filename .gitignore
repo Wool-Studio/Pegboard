@@ -1,0 +1,8 @@
+node_modules/
+dist/
+config/plugins.json
+config/plugins.d/
+config/forwards/
+config/sync/
+tests/.tmp-*
+.DS_Store

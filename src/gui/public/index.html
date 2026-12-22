@@ -68,6 +68,16 @@
       <h2><span class="card-icon">🔌</span>Routing Plugins</h2>
       <div class="status-line"><span class="dot ok"></span><span data-headline>route services through the mesh</span></div>
       <ul id="plugin-list" class="plugin-list"></ul>
+      <details id="add-plugin-form-wrap">
+        <summary>+ Add custom service</summary>
+        <form id="add-plugin-form" class="add-form">
+          <input id="plugin-name" type="text" placeholder="name (e.g. ollama)" required pattern="[a-z0-9][a-z0-9_-]*" />
+          <input id="plugin-display" type="text" placeholder="display name (optional)" />
+          <input id="plugin-port" type="number" placeholder="port (e.g. 11434)" min="1" max="65535" required />
+          <input id="plugin-host" type="text" placeholder="target host on mesh (optional)" />
+          <button type="submit">Add</button>
+        </form>
+      </details>
     </article>
   </section>
 

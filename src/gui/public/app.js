@@ -271,12 +271,52 @@ async function refresh() {
     setCard('tunnels', data.tunnels);
     renderDeps(data.deps);
     renderPlugins(data.plugins);
+    renderVncQuality(data.vncQuality);
     $('#last-updated').textContent = `updated ${new Date().toLocaleTimeString()}`;
   } catch (e) {
     logAction(`refresh failed: ${e.message}`);
   } finally {
     $('#refresh').disabled = false;
   }
+}
+
+const VNC_QUALITY_PROFILES = {
+  low: { label: 'Low (~30 fps)', description: 'Heavy compression, best for slow links or battery saving.' },
+  medium: { label: 'Medium (~60 fps)', description: 'Balanced compression and framerate for everyday use.' },
+  max: { label: 'Max (device maximum)', description: 'No throttling or compression caps — as much as the device allows.' },
+};
+
+function renderVncQuality(q) {
+  const card = $('#card-vnc-quality');
+  if (!card) return;
+  const headline = $('[data-headline]', card);
+  const desc = $('#vnc-quality-desc');
+  const buttons = $$('#vnc-quality-options button');
+  const profile = q?.profile || 'medium';
+  const meta = VNC_QUALITY_PROFILES[profile] || VNC_QUALITY_PROFILES.medium;
+  headline.textContent = `${meta.label} · ${q?.fps ?? '—'} fps target`;
+  desc.textContent = meta.description;
+  for (const btn of buttons) {
+    btn.classList.toggle('on', btn.dataset.profile === profile);
+    btn.setAttribute('aria-checked', String(btn.dataset.profile === profile));
+  }
+}
+
+for (const btn of $$('#vnc-quality-options button')) {
+  btn.addEventListener('click', async () => {
+    const profile = btn.dataset.profile;
+    btn.disabled = true;
+    logAction(`vnc quality: setting "${profile}"…`);
+    try {
+      const result = await postJson('/api/vnc-quality/set', { profile });
+      logAction(`vnc quality: ${result.ok ? `set to ${profile}` : 'failed'}`);
+      refresh();
+    } catch (e) {
+      logAction(`vnc quality: error — ${e.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 $('#install-deps').addEventListener('click', async () => {

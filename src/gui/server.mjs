@@ -69,21 +69,24 @@ function runAgent(agentDir, args = [], timeoutMs = AGENT_TIMEOUT_MS) {
 
 async function collectStatus(network) {
   const net = network || process.env.MESH_NETWORK || 'pegboard';
-  const [tinc, peers, sync, tunnels, deps, plugins] = await Promise.all([
+  const [tinc, peers, sync, tunnels, deps, plugins, vncQuality] = await Promise.all([
     runAgent('tinc-client', ['status', '--network', net]),
     runAgent('peer-discovery', ['list']),
     runAgent('network-sync', ['status']),
     runAgent('tunnel-manager', ['status', '--network', net]),
     runAgent('auto-install', ['check', '--json'], 5000),
     runAgent('plugin-manager', ['list', '--json'], 5000),
+    runAgent('vnc-quality', ['get'], 5000),
   ]);
 
   let depList = [];
   try { depList = JSON.parse(deps.output || '[]'); } catch {}
   let pluginList = [];
   try { pluginList = (JSON.parse(plugins.output || '{}').plugins) || []; } catch {}
+  let quality = null;
+  try { quality = JSON.parse(vncQuality.output || 'null'); } catch {}
 
-  return { network: net, tinc, peers, sync, tunnels, deps: depList, plugins: pluginList };
+  return { network: net, tinc, peers, sync, tunnels, deps: depList, plugins: pluginList, vncQuality: quality };
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +134,27 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       sendJson(res, 500, { error: String(e.message || e) });
     }
+    return;
+  }
+
+  if (url.pathname === '/api/vnc-quality' && req.method === 'GET') {
+    const result = await runAgent('vnc-quality', ['get'], 5000);
+    let profile = null;
+    try { profile = JSON.parse(result.output); } catch {}
+    sendJson(res, 200, { ok: result.ok, profile });
+    return;
+  }
+
+  if (url.pathname === '/api/vnc-quality/set' && req.method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+    const profile = String(body.profile || '');
+    if (!/^(low|medium|max)$/.test(profile)) {
+      sendJson(res, 400, { ok: false, error: 'profile must be low, medium, or max' });
+      return;
+    }
+    const result = await runAgent('vnc-quality', ['set', profile], 5000);
+    sendJson(res, 200, result);
     return;
   }
 

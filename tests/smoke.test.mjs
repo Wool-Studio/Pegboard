@@ -180,3 +180,30 @@ test('plugin-manager rejects invalid custom plugin names/ports', async () => {
   assert.match(bad.stdout + bad.stderr, /must be a TCP port/i);
   try { fs.rmSync(customDir, { recursive: true, force: true }); } catch {}
 });
+
+test('vnc-quality list shows three profiles', async () => {
+  const r = await runAgent('vnc-quality', ['list']);
+  assert.match(r.stdout, /low\s+Low/);
+  assert.match(r.stdout, /medium\s+Medium/);
+  assert.match(r.stdout, /max\s+Max/);
+});
+
+test('vnc-quality set/get round-trips', async () => {
+  const r1 = await runAgent('vnc-quality', ['set', 'max']);
+  assert.match(r1.stdout, /set to "max"/);
+  const r2 = await runAgent('vnc-quality', ['get']);
+  const data = JSON.parse(r2.stdout);
+  assert.equal(data.profile, 'max');
+  // restore default-ish state for other runs
+  await runAgent('vnc-quality', ['set', 'medium']);
+});
+
+test('vnc-quality client prints tigerVnc invocation for max profile', async () => {
+  const r = await runAgent('vnc-quality', ['client', 'tigervnc', '--host', '10.0.0.5', '--profile', 'max'], 15000, {});
+  assert.match(r.stdout, /vncviewer -ImageLevel 0 10\.0\.0\.5::5900/);
+});
+
+test('vnc-quality rejects unknown profile', async () => {
+  const r = await runAgent('vnc-quality', ['set', 'ultra']);
+  assert.match(r.stdout + r.stderr, /Unknown profile/);
+});

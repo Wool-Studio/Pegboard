@@ -122,6 +122,26 @@ pegboard plugins disable vnc    # stop routing VNC
 
 State is stored in `config/plugins.json` (gitignored — runtime state, not source).
 
+### VNC quality
+
+VNC image quality is negotiated in the RFB protocol between client and server, so Pegboard manages quality **profiles** and hands the right settings to your viewer (TigerVNC, noVNC, macOS Screen Sharing):
+
+| Profile | Target | Notes |
+|---------|--------|-------|
+| `low` | ~30 fps | Heavy compression — slow links, battery saving |
+| `medium` | ~60 fps | Balanced (default) |
+| `max` | device max | No throttling or compression caps |
+
+```bash
+pegboard vnc-quality list                      # show profiles
+pegboard vnc-quality set low                   # persist a profile
+pegboard vnc-quality client tigervnc --host <peer-tinc-ip>
+                                               # prints the exact vncviewer invocation
+pegboard vnc-quality client novnc              # prints noVNC settings (compressLevel/quality)
+```
+
+The dashboard has the same control: **VNC Quality** card with Low / Medium / Max buttons. The desktop/mobile app will read this setting and apply it to its embedded viewer.
+
 ## Joining a mesh (pairing)
 
 Pairing works like joining a group chat. On the host:

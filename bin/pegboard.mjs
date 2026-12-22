@@ -38,6 +38,7 @@ const DOMAINS = {
   peers:     { agent: 'peer-discovery', desc: 'Peer discovery & management (discover/scan/add/remove/list/validate)' },
   sync:      { agent: 'network-sync',   desc: 'Network sync (push <file> --peer <name> / list / status)' },
   plugins:   { agent: 'plugin-manager', desc: 'Routing plugins & custom forwarding (list/enable/disable/add/remove/forward)' },
+  'vnc-quality': { agent: 'vnc-quality', desc: 'VNC quality profiles (list/get/set/client)' },
   join:      { agent: 'join-agent',     desc: 'Onboarding (create <group> / join <invite> / status)' },
   deps:      { agent: 'auto-install',   desc: 'Dependency check & install (check/install)' },
   topology:  { agent: 'topology-agent', desc: 'Topology analysis (analyze/set <type>/health-check/status)' },

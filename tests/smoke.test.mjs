@@ -96,6 +96,19 @@ test('re-joining with a new name keeps one device identity', async () => {
   const conf = fs.readFileSync(join(dir, 'tinc.conf'), 'utf8');
   assert.match(conf, /Name = device-b/, 'tinc.conf Name should track the latest name');
 
+  // Host files must embed the public key as a PEM block: tinc 1.0.x reads it
+  // via PEM_read_PUBKEY and its config parser skips -----BEGIN/END lines, so
+  // a `PublicKey = <pem>` value would abort daemon startup instead.
+  const hostEntry = fs.readFileSync(join(dir, 'hosts', 'rejoin-host'), 'utf8');
+  assert.match(hostEntry, /-----BEGIN PUBLIC KEY-----/, 'host file should embed a PEM public key');
+  assert.ok(!/^PublicKey\s*=/m.test(hostEntry), 'host file should not use the broken PublicKey= form');
+
+  if (process.platform === 'darwin') {
+    // macOS has no tap driver: the mesh must run router mode over utun.
+    assert.match(conf, /Device = utun/, 'macOS tinc.conf should use a utun device');
+    assert.match(conf, /Mode = router/, 'macOS tinc.conf should use router mode');
+  }
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 });
 

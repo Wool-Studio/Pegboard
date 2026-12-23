@@ -86,6 +86,41 @@ function hostname() {
   return os.hostname().split('.')[0].toLowerCase();
 }
 
+// Base tinc.conf lines. macOS has no tap driver, so switch mode is impossible
+// there: the mesh runs in router mode over a utun interface (created via the
+// system control socket, which needs root — the tunnel manager elevates for
+// that). Linux keeps the classic tun0/switch setup.
+function baseConfLines(nodeName, port) {
+  if (process.platform === 'darwin') {
+    return [
+      `Name = ${nodeName}`,
+      `AddressFamily = ipv4`,
+      `Device = utun`,
+      `Port = ${port}`,
+      `Mode = router`,
+    ];
+  }
+  return [
+    `Name = ${nodeName}`,
+    `AddressFamily = ipv4`,
+    `Interface = tun0`,
+    `Port = ${port}`,
+    `Mode = switch`,
+  ];
+}
+
+// Host-file lines. tinc reads a host file's embedded PEM block directly
+// (PEM_read_PUBKEY) and its config parser skips -----BEGIN/-----END lines;
+// a `PublicKey = <pem>` value would break the line-based parser instead.
+function hostFileLines(address, port, pubKey) {
+  return [
+    `Address = ${address}`,
+    `Port = ${port}`,
+    pubKey ? pubKey.trim() : '# PublicKey pending',
+    '',
+  ];
+}
+
 // tinc key handling: prefer tinc's own keygen, fall back to openssl.
 async function ensureKey(networkDirPath, nodeName) {
   const keyPath = path.join(networkDirPath, 'rsa_key.priv');
@@ -100,18 +135,23 @@ async function ensureKey(networkDirPath, nodeName) {
 
   fs.mkdirSync(networkDirPath, { recursive: true });
 
-  // tinc 1.1+ uses ed25519 by default via `tincd --generate-keys`
-  let r = await run('tincd', ['--generate-keys', '--netmode', 'switch']);
-  if (r.code === 0 && fs.existsSync(keyPath)) return keyPath;
+  // Let tinc generate its own key (ed25519 on tinc 1.1+, RSA on 1.0.x).
+  // -c points tinc at this network's config dir so the key lands there;
+  // tinc auto-loads rsa_key.priv / ed25519_key.priv by those exact names.
+  let r = await run('tincd', ['-c', networkDirPath, '--generate-keys']);
+  const edPriv = path.join(networkDirPath, 'ed25519_key.priv');
+  if (r.code === 0 && (fs.existsSync(keyPath) || fs.existsSync(edPriv))) {
+    return fs.existsSync(keyPath) ? keyPath : edPriv;
+  }
 
-  // Fallback: openssl RSA (older tinc / no tinc installed yet)
-  const pemKey = path.join(networkDirPath, `${nodeName}.key`);
-  r = await run('openssl', ['genrsa', '-out', pemKey, '4096']);
+  // Fallback: openssl RSA, written under the name tinc actually reads
+  // (tinc's PEM_read_PrivateKey accepts any PEM private-key format).
+  r = await run('openssl', ['genrsa', '-out', keyPath, '4096']);
   if (r.code !== 0) {
     throw new Error(`Could not generate keys: ${r.stderr || 'no key generator available'}`);
   }
-  fs.chmodSync(pemKey, 0o600);
-  return pemKey;
+  fs.chmodSync(keyPath, 0o600);
+  return keyPath;
 }
 
 async function readPublicKey(networkDirPath) {
@@ -123,10 +163,11 @@ async function readPublicKey(networkDirPath) {
   for (const c of candidates) {
     if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8').trim();
   }
-  // Derive from any openssl private key present in the dir.
+  // Derive the public half from any private key present (tinc's rsa_key.priv
+  // from `tincd --generate-keys`, or a legacy <name>.key).
   let files = [];
   try { files = fs.readdirSync(networkDirPath); } catch {}
-  const privCandidates = files.filter((f) => f.endsWith('.key'));
+  const privCandidates = ['rsa_key.priv', ...files.filter((f) => f.endsWith('.key'))];
   for (const f of privCandidates) {
     const r = await run('openssl', ['rsa', '-in', path.join(networkDirPath, f), '-pubout']);
     if (r.code === 0 && r.stdout.includes('BEGIN PUBLIC KEY')) return r.stdout.trim();
@@ -198,26 +239,14 @@ async function cmdCreate(groupName, opts = {}) {
   // 2. Write base tinc.conf for this node
   const confPath = path.join(dir, 'tinc.conf');
   if (!fs.existsSync(confPath)) {
-    fs.writeFileSync(confPath, [
-      `Name = ${nodeName}`,
-      `AddressFamily = ipv4`,
-      `Interface = tun0`,
-      `Port = ${port}`,
-      `Mode = switch`,
-      ''
-    ].join('\n'));
+    fs.writeFileSync(confPath, baseConfLines(nodeName, port).join('\n') + '\n');
   }
 
   // 3. Write our own host file
   const hostsDir = path.join(dir, 'hosts');
   fs.mkdirSync(hostsDir, { recursive: true });
   const lanIp = localIPv4s()[0] || '127.0.0.1';
-  fs.writeFileSync(path.join(hostsDir, nodeName), [
-    `Address = ${lanIp}`,
-    `Port = ${port}`,
-    pubKey ? `PublicKey = ${pubKey}` : '# PublicKey pending — regenerate after keygen',
-    ''
-  ].join('\n'));
+  fs.writeFileSync(path.join(hostsDir, nodeName), hostFileLines(lanIp, port, pubKey).join('\n'));
 
   // 4. Build the invite for others to join (expires after TTL days)
   const ttlDays = opts['expires-days'] !== undefined
@@ -302,14 +331,7 @@ async function cmdJoin(inviteCode, opts = {}) {
   //    the mesh shows the right label after a rename/re-join.
   const confPath = path.join(dir, 'tinc.conf');
   if (!fs.existsSync(confPath)) {
-    fs.writeFileSync(confPath, [
-      `Name = ${nodeName}`,
-      `AddressFamily = ipv4`,
-      `Interface = tun0`,
-      `Port = ${TINC_PORT}`,
-      `Mode = switch`,
-      ''
-    ].join('\n'));
+    fs.writeFileSync(confPath, baseConfLines(nodeName, TINC_PORT).join('\n') + '\n');
   } else {
     try {
       const lines = fs.readFileSync(confPath, 'utf8').split('\n');
@@ -327,22 +349,14 @@ async function cmdJoin(inviteCode, opts = {}) {
   // 3. Write the host's file so we know how to reach it
   const hostsDir = path.join(dir, 'hosts');
   fs.mkdirSync(hostsDir, { recursive: true });
-  const hostFile = [
-    `Address = ${payload.address}`,
-    `Port = ${payload.port || TINC_PORT}`,
-    payload.publicKey ? `PublicKey = ${payload.publicKey}` : '# PublicKey not provided in invite',
-    ''
-  ].join('\n');
-  fs.writeFileSync(path.join(hostsDir, payload.hostName), hostFile);
+  fs.writeFileSync(
+    path.join(hostsDir, payload.hostName),
+    hostFileLines(payload.address, payload.port || TINC_PORT, payload.publicKey).join('\n')
+  );
 
   // 4. Write our own host file (so the network can reach us back)
   const lanIp = localIPv4s()[0] || '127.0.0.1';
-  fs.writeFileSync(path.join(hostsDir, nodeName), [
-    `Address = ${lanIp}`,
-    `Port = ${TINC_PORT}`,
-    myPub ? `PublicKey = ${myPub}` : '# PublicKey pending',
-    ''
-  ].join('\n'));
+  fs.writeFileSync(path.join(hostsDir, nodeName), hostFileLines(lanIp, TINC_PORT, myPub).join('\n'));
 
   // 4b. Drop stale self-entries: same public key under a different file name.
   //     Re-joining with a changed name used to leave phantom duplicate devices

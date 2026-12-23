@@ -86,6 +86,17 @@ function hostname() {
   return os.hostname().split('.')[0].toLowerCase();
 }
 
+// Resolve tincd's absolute path: sudo looks commands up in root's secure_path,
+// which usually lacks /opt/homebrew/sbin, so "sudo tincd" alone can fail with
+// "command not found" even when tinc is installed.
+function findTincd() {
+  for (const d of process.env.PATH.split(':')) {
+    const p = path.join(d, 'tincd');
+    try { if (fs.existsSync(p)) return p; } catch { /* keep looking */ }
+  }
+  return 'tincd';
+}
+
 // Base tinc.conf lines. macOS has no tap driver, so switch mode is impossible
 // there: the mesh runs in router mode over a utun interface (created via the
 // system control socket, which needs root — the tunnel manager elevates for
@@ -296,7 +307,7 @@ async function cmdCreate(groupName, opts = {}) {
     }
   }
   console.log('On this machine, start the mesh with:');
-  console.log(`  sudo tincd -n ${network}   (or: pegboard daemon start --network ${network})`);
+  console.log(`  sudo ${findTincd()} -n ${network} -c ${dir}   (or: pegboard daemon start --network ${network})`);
 
   return { network, nodeName, code };
 }
@@ -376,7 +387,7 @@ async function cmdJoin(inviteCode, opts = {}) {
   console.log(`✓ Wrote peer config for host "${payload.hostName}" into ${dir}/hosts/`);
   console.log('');
   console.log('To connect now:');
-  console.log(`  sudo tincd -n ${network}`);
+  console.log(`  sudo ${findTincd()} -n ${network} -c ${dir}`);
   console.log('Or let the tunnel-manager agent bring it up.');
 
   return { network, nodeName, host: payload.hostName };

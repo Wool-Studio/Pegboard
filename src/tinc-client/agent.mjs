@@ -210,7 +210,7 @@ async function startDaemon(network) {
         network: safeNetwork,
         status: 'failed',
         error: timedOut
-          ? 'The admin prompt got no answer in time. If this machine has no screen (or you are on a remote session), start the mesh from the machine itself: sudo tincd -n ' + safeNetwork
+          ? 'The admin prompt got no answer in time. If this machine has no screen (or you are on a remote session), start the mesh from the machine itself: sudo ' + tincd + ' -n ' + safeNetwork + ' -c ' + confDir
           : cancelled
             ? 'Administrator access was not granted. The mesh needs it to create the tunnel interface — try again and approve the prompt.'
             : detail,

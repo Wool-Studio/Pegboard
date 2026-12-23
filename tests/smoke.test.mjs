@@ -105,7 +105,9 @@ test('re-joining with a new name keeps one device identity', async () => {
 
   if (process.platform === 'darwin') {
     // macOS has no tap driver: the mesh must run router mode over utun.
-    assert.match(conf, /Device = utun/, 'macOS tinc.conf should use a utun device');
+    // utun must be numbered: a bare "utun" parses as unit 0 (utun0), which is
+    // almost always in use on macOS, so connect() would fail with EBUSY.
+    assert.match(conf, /Device = utun\d+/, 'macOS tinc.conf should use a numbered utun device');
     assert.match(conf, /Mode = router/, 'macOS tinc.conf should use router mode');
   }
 

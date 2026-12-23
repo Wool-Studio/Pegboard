@@ -101,12 +101,16 @@ function findTincd() {
 // there: the mesh runs in router mode over a utun interface (created via the
 // system control socket, which needs root — the tunnel manager elevates for
 // that). Linux keeps the classic tun0/switch setup.
+// Note: utun must be numbered. tinc parses a bare "Device = utun" as unit 0,
+// i.e. utun0 — which is nearly always taken on macOS (system services, VPN
+// apps), so connect() fails with EBUSY ("Resource busy"). utun9 is free by
+// default and leaves room for the system's own interfaces.
 function baseConfLines(nodeName, port) {
   if (process.platform === 'darwin') {
     return [
       `Name = ${nodeName}`,
       `AddressFamily = ipv4`,
-      `Device = utun`,
+      `Device = utun9`,
       `Port = ${port}`,
       `Mode = router`,
     ];

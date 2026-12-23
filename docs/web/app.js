@@ -129,20 +129,32 @@ function renderHero(data) {
   }
 }
 
-$('#hero-start-daemon').addEventListener('click', async () => {
-  const btn = $('#hero-start-daemon');
-  btn.disabled = true;
-  logAction('mesh: starting daemon…');
+// Start the mesh daemon. On macOS the node asks for admin access once
+// (native prompt) because tincd needs root for the tunnel interface.
+async function startMesh(network, btn = null) {
+  if (btn) btn.disabled = true;
+  logAction('mesh: starting daemon (approve the admin prompt on the node if it appears)…');
   try {
-    const network = $('#network').value.trim() || 'pegboard';
     const result = await Api.post('/api/mesh/start', { network });
-    logAction(`mesh: ${result.ok ? 'daemon started' : 'start failed — ' + (result.output || result.error || '').split('\n')[0]}`);
-    refresh();
+    const daemon = result.daemon || {};
+    if (result.ok && daemon.status === 'running') {
+      logAction(`mesh: daemon running${daemon.already ? ' (was already up)' : ''}`);
+    } else {
+      const detail = daemon.error || (result.output || result.error || 'unknown error').split('\n')[0];
+      logAction(`mesh: start failed — ${detail}`);
+    }
+    await refresh();
+    return Boolean(result.ok && daemon.status === 'running');
   } catch (e) {
     logAction(`mesh: error — ${e.message}`);
+    return false;
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
+}
+
+$('#hero-start-daemon').addEventListener('click', () => {
+  startMesh($('#network').value.trim() || 'pegboard', $('#hero-start-daemon'));
 });
 
 function renderDeps(deps) {
@@ -358,8 +370,14 @@ $('#install-deps').addEventListener('click', async () => {
   logAction('auto-install: running (may take a few minutes)…');
   try {
     const result = await postJson('/api/deps/install', {});
-    logAction(`auto-install: ${result.ok ? 'done' : 'failed'} (${result.durationMs}ms)`);
-    refresh();
+    const deps = Array.isArray(result.deps) ? result.deps : [];
+    const brewMissing = deps.find((d) => d.status === 'brew-missing');
+    if (brewMissing) {
+      logAction(`auto-install: Homebrew is missing on the node — ${brewMissing.hint || 'install Homebrew first, then retry'}`);
+    } else {
+      logAction(`auto-install: ${result.ok ? 'done' : 'failed'} (${result.durationMs}ms)`);
+    }
+    await refresh();
   } catch (e) {
     logAction(`auto-install: error — ${e.message}`);
   } finally {
@@ -476,6 +494,9 @@ $('#invite-form').addEventListener('submit', async (ev) => {
     $('#invite-expiry').textContent = result.invite?.expiresAt
       ? `Expires ${new Date(result.invite.expiresAt).toLocaleString()}`
       : 'Never expires';
+    // The host needs its daemon up for the invite to actually connect.
+    $('#network').value = result.network;
+    await startMesh(result.network);
   } catch (e) {
     errEl.textContent = `error — ${e.message}`;
     errEl.hidden = false;
@@ -491,7 +512,7 @@ $('#invite-copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(`pegboard://join?i=${code}`);
     $('#invite-copy').textContent = '✓ Copied';
-    setTimeout(() => { $('#invite-copy').textContent = '📋 Copy'; }, 1500);
+    setTimeout(() => { $('#invite-copy').textContent = 'Copy'; }, 1500);
   } catch {
     const range = document.createRange();
     range.selectNodeContents($('#invite-code'));
@@ -519,13 +540,18 @@ $('#join-form').addEventListener('submit', async (ev) => {
     const payload = { invite };
     const name = $('#join-name').value.trim();
     if (name) payload.name = name;
+    payload.json = true;
     const result = await postJson('/api/join/join', payload);
     outEl.textContent = (result.output || result.error || '').trim();
     outEl.hidden = false;
     logAction(`join: ${result.ok ? 'joined' : 'failed — ' + (result.output || result.error || '').split('\n')[0]}`);
     if (result.ok) {
       ev.target.reset();
-      refresh();
+      const joined = result.result || {};
+      if (joined.network) $('#network').value = joined.network;
+      await refresh();
+      // One click should be enough: bring the mesh up right after joining.
+      await startMesh(joined.network || $('#network').value.trim() || 'pegboard');
     }
   } catch (e) {
     errEl.textContent = `error — ${e.message}`;

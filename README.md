@@ -10,11 +10,25 @@ Runs entirely in the browser — on your phone, tablet, or any computer. Paste a
 
 The web console talks to a running Pegboard node over the network (LAN, mesh, or tailnet). No 7-day certificates, no App Store, no signing — it's a website.
 
+**One click does everything:** pasting a pairing code joins the mesh *and* starts the tunnel automatically — the node shows a native macOS password prompt once (tinc needs admin rights for the tunnel interface). Creating an invite starts the host's daemon too.
+
+> **"Couldn't reach the node" / "Load failed"?** The console server listens on the node's own network (loopback by default). From another device, use the node's LAN or mesh address — e.g. `http://192.168.1.152:4173`. To accept LAN connections, start the node with `GUI_HOST=0.0.0.0` (see [The GUI](#the-gui)).
+
 ## Download (macOS)
 
 **[⬇ Download Pegboard Mesh Console for macOS (.dmg)](https://github.com/Wool-Studio/Pegboard/releases/latest)**
 
 Open the DMG and drag the app into Applications. The build is ad-hoc signed but not notarized, so on first open right-click → **Open** if Gatekeeper warns. Requires macOS 12+.
+
+The app bundles its own Node runtime for **both** Apple Silicon and Intel, so it runs on a clean Mac with nothing installed. On first launch it checks for tinc and installs it automatically (Homebrew must be present; the app tells you if it isn't).
+
+**If the app still won't open** (macOS blocks it as "unidentified developer"), clear the quarantine flag once:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Pegboard Mesh Console.app"
+```
+
+Or in **System Settings → Privacy & Security**, click **Open Anyway** next to the blocked-app message. If Pegboard shows a "can't start" alert instead, it names the problem (missing Node runtime, port in use) instead of failing silently.
 
 ## What it does
 
@@ -93,6 +107,8 @@ All tool calls run on the machine hosting the server with your user privileges �
 ## The GUI
 
 `src/gui/server.mjs` serves a static dashboard (`src/gui/public/`) on port **4173** (override with `GUI_PORT`). It polls each agent CLI and renders:
+
+By default it binds to `127.0.0.1` (loopback only). Set `GUI_HOST=0.0.0.0` to accept connections from your LAN/mesh — needed if you open the hosted web console from another device against this node. The API is unauthenticated, so only do this on networks you trust.
 
 | Card | Source | What it shows |
 |------|--------|---------------|
@@ -223,7 +239,11 @@ Or just scan the QR with your phone to copy the link.
 ./packaging/macos/build-dmg.sh
 ```
 
-Produces `dist/Pegboard-MeshConsole-<version>.dmg` — a self-contained app bundle with an embedded official Node runtime, tinc auto-install on first launch, and all routing plugins bundled. The DMG is not signed or notarized yet (unsigned build); Gatekeeper will warn on first open.
+Produces `dist/Pegboard-MeshConsole-<version>.dmg` — a self-contained app bundle with embedded official Node runtimes for **both architectures** (one DMG works on Apple Silicon and Intel), tinc auto-install on first launch, and all routing plugins bundled.
+
+The macOS entry point (`Contents/MacOS/PegboardLauncher`) is a `/bin/sh` stub that finds a Node runtime that actually executes on the current machine (bundled first, wrong-arch binaries skipped, system Node as fallback) and shows a native alert if none is found — the app never fails silently. It hands off to `Contents/Resources/launcher.mjs`, which starts the GUI server, waits until it answers, then opens the dashboard.
+
+The DMG is not signed or notarized yet (unsigned build); Gatekeeper will warn on first open (see [Download](#download-macos) for the one-line fix).
 
 ## Project structure
 

@@ -38,17 +38,17 @@
   <div class="controls">
     <label for="network">Network</label>
     <input id="network" type="text" value="pegboard" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="go" />
-    <button id="refresh" title="Refresh status">↻ Refresh</button>
-    <button id="check-updates" title="Check for updates">⬆ Updates</button>
+    <button id="refresh" title="Refresh status">Refresh</button>
+    <button id="check-updates" title="Check for updates">Updates</button>
     <span id="last-updated" class="muted"></span>
   </div>
 </header>
 
 <nav class="tabs" role="tablist" aria-label="Console sections">
-  <button class="tab on" data-tab="home" role="tab" aria-selected="true">🏠 Home</button>
-  <button class="tab" data-tab="services" role="tab" aria-selected="false">🕳 Services</button>
-  <button class="tab" data-tab="connect" role="tab" aria-selected="false">🔗 Connect</button>
-  <button class="tab" data-tab="logs" role="tab" aria-selected="false">🗒 Logs</button>
+  <button class="tab on" data-tab="home" role="tab" aria-selected="true">Home</button>
+  <button class="tab" data-tab="services" role="tab" aria-selected="false">Services</button>
+  <button class="tab" data-tab="connect" role="tab" aria-selected="false">Connect</button>
+  <button class="tab" data-tab="logs" role="tab" aria-selected="false">Logs</button>
 </nav>
 
 <main>
@@ -63,35 +63,35 @@
         </div>
       </div>
       <div class="hero-actions">
-        <button id="hero-start-daemon" class="primary" title="Start the tinc daemon for this network">▶ Start mesh</button>
-        <button id="hero-quick-connect" title="Scan a QR or paste a pairing code">🔗 Connect a device</button>
+        <button id="hero-start-daemon" class="primary" title="Start the tinc daemon for this network">Start mesh</button>
+        <button id="hero-quick-connect" title="Scan a QR or paste a pairing code">Connect a device</button>
       </div>
     </div>
 
     <section class="grid">
       <article class="card" id="card-peers">
-        <h2><span class="card-icon">📡</span>Peers</h2>
+        <h2>Peers</h2>
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <p class="card-hint muted">Devices on your mesh. Scan the LAN to discover new ones.</p>
         <button data-action="/api/peers">Scan LAN for peers</button>
       </article>
 
       <article class="card" id="card-deps">
-        <h2><span class="card-icon">📦</span>Dependencies</h2>
+        <h2>Dependencies</h2>
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <ul id="dep-list" class="plugin-list"></ul>
         <button id="install-deps">Auto-install missing</button>
       </article>
 
       <article class="card" id="card-sync">
-        <h2><span class="card-icon">⇄</span>Sync Agent</h2>
+        <h2>Sync Agent</h2>
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <p class="card-hint muted">Keeps files in sync across mesh nodes.</p>
         <button data-action="/api/sync/list">Show sync manifest</button>
       </article>
 
       <article class="card" id="card-vnc-quality">
-        <h2><span class="card-icon">🖥</span>VNC Quality</h2>
+        <h2>VNC Quality</h2>
         <div class="status-line"><span class="dot ok" data-dot></span><span data-headline>—</span></div>
         <div id="vnc-quality-options" class="quality-options" role="radiogroup" aria-label="VNC quality profile">
           <button type="button" data-profile="low">Low<br><small>~30 fps</small></button>
@@ -112,7 +112,7 @@
   <section class="tab-panel" id="panel-services" data-tab="services" hidden>
     <section class="grid">
       <article class="card" id="card-plugins">
-        <h2><span class="card-icon">🔌</span>Routing Plugins</h2>
+        <h2>Routing Plugins</h2>
         <div class="status-line"><span class="dot ok"></span><span data-headline>route services through the mesh</span></div>
         <ul id="plugin-list" class="plugin-list"></ul>
         <details id="add-plugin-form-wrap">
@@ -128,7 +128,7 @@
       </article>
 
       <article class="card" id="card-tunnels">
-        <h2><span class="card-icon">🕳</span>Tunnels</h2>
+        <h2>Tunnels</h2>
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <p class="card-hint muted">Active port forwards and tunnels across the mesh.</p>
       </article>
@@ -139,7 +139,7 @@
   <section class="tab-panel" id="panel-connect" data-tab="connect" hidden>
     <section class="grid connect-grid">
       <article class="card" id="card-invite">
-        <h2><span class="card-icon">📣</span>Invite a device</h2>
+        <h2>Invite a device</h2>
         <p class="card-hint muted">Create a short-lived invite. Scan the QR or send the pairing code — the joining device connects from anywhere.</p>
         <form id="invite-form" class="add-form">
           <input id="invite-network" type="text" placeholder="network name (default: current)" value="" autocorrect="off" autocapitalize="off" enterkeyhint="go" />
@@ -151,14 +151,14 @@
           <div id="invite-qr" class="qr-wrap"></div>
           <p class="invite-url-label muted">Pairing code / link:</p>
           <code id="invite-code" class="invite-code"></code>
-          <button id="invite-copy">📋 Copy</button>
+          <button id="invite-copy">Copy</button>
           <p id="invite-expiry" class="muted"></p>
         </div>
         <p id="invite-error" class="error muted" hidden></p>
       </article>
 
       <article class="card" id="card-join">
-        <h2><span class="card-icon">📥</span>Join a mesh</h2>
+        <h2>Join a mesh</h2>
         <p class="card-hint muted">Paste a pairing code (or a <code>pegboard://join?i=…</code> link) from another device, or scan its QR with the mobile app.</p>
         <form id="join-form" class="add-form">
           <textarea id="join-code" rows="3" placeholder="pegboard://join?i=… or raw code" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="go"></textarea>
@@ -174,17 +174,17 @@
   <!-- ============================ LOGS ============================= -->
   <section class="tab-panel" id="panel-logs" data-tab="logs" hidden>
     <section class="card log-card">
-      <h2><span class="card-icon">🗒</span>Action Log</h2>
+      <h2>Action Log</h2>
       <ul id="log" class="log"><li class="muted">No actions yet.</li></ul>
     </section>
     <section class="grid">
       <article class="card" id="card-tinc">
-        <h2><span class="card-icon">⛓</span>Tinc Daemon</h2>
+        <h2>Tinc Daemon</h2>
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <pre data-output class="output"></pre>
       </article>
       <article class="card" id="card-peers-raw">
-        <h2><span class="card-icon">📡</span>Peers (raw)</h2>
+        <h2>Peers (raw)</h2>
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <pre data-output class="output"></pre>
       </article>

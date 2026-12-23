@@ -8,6 +8,7 @@
 
 import http from 'http';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
@@ -22,6 +23,21 @@ const AGENT_TIMEOUT_MS = 8000;
 // ---------------------------------------------------------------------------
 // Agent runner
 // ---------------------------------------------------------------------------
+
+// Agents interleave human logs (stdout+stderr) with an optional trailing JSON
+// result line; find the last parseable JSON object in the output.
+function parseAgentJson(output) {
+  const lines = String(output || '').trim().split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch { /* keep looking upward */ }
+  }
+  return null;
+}
 
 function runAgent(agentDir, args = [], timeoutMs = AGENT_TIMEOUT_MS) {
   return new Promise((resolve) => {
@@ -234,7 +250,16 @@ const server = http.createServer(async (req, res) => {
     const name = String(body.name || '').trim();
     const args = ['join', invite];
     if (name) args.push('--name', name);
+    if (body.json) args.push('--json');
     const result = await runAgent('join-agent', args, 60000);
+    if (body.json && result.ok) {
+      // join-agent prints its result object as a JSON line with --json.
+      const parsed = parseAgentJson(result.output);
+      if (parsed) {
+        sendJson(res, 200, { ...result, result: parsed });
+        return;
+      }
+    }
     sendJson(res, 200, result);
     return;
   }
@@ -247,10 +272,12 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { ok: false, error: 'invalid network name' });
       return;
     }
-    // tincd needs root for the tun interface; try plain first (user may have
-    // passwordless sudo or a pre-started daemon), then surface the result.
-    const result = await runAgent('tinc-client', ['start', '--network', network], 15000);
-    sendJson(res, 200, result);
+    // tincd needs root for the tun interface; the agent elevates via the
+    // macOS authorization dialog (or sudo on Linux) and verifies the daemon
+    // came up. --json makes the outcome machine-readable.
+    const result = await runAgent('tinc-client', ['start', '--network', network, '--json'], 180000);
+    const daemon = parseAgentJson(result.output);
+    sendJson(res, 200, { ...result, daemon });
     return;
   }
 
@@ -306,8 +333,9 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/deps/install' && req.method === 'POST') {
     await readBody(req); // drain
-    const result = await runAgent('auto-install', ['install'], 300000);
-    sendJson(res, 200, result);
+    const result = await runAgent('auto-install', ['install', '--json'], 300000);
+    const deps = parseAgentJson(result.output);
+    sendJson(res, 200, { ...result, deps });
     return;
   }
 
@@ -406,7 +434,69 @@ const server = http.createServer(async (req, res) => {
   serveStatic(res, url.pathname);
 });
 
+// ---------------------------------------------------------------------------
+// First-run dependency setup
+//
+// "It just works": on first launch, check for tinc and install it
+// automatically (Homebrew on macOS). Runs in the background so the dashboard
+// loads immediately; the outcome lands in the Dependencies card. The flag is
+// only written once deps are present or the remaining step genuinely needs a
+// human (missing Homebrew) — transient failures retry on the next launch.
+// ---------------------------------------------------------------------------
+
+function firstRunFlagPaths() {
+  return [
+    path.join(ROOT, 'config', '.first-run-setup-done'),
+    path.join(os.homedir(), '.config', 'pegboard', '.first-run-setup-done'),
+  ];
+}
+
+function markFirstRunDone() {
+  for (const p of firstRunFlagPaths()) {
+    try {
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, new Date().toISOString());
+      return;
+    } catch { /* try next location */ }
+  }
+}
+
+function firstRunDone() {
+  return firstRunFlagPaths().some((p) => { try { return fs.existsSync(p); } catch { return false; } });
+}
+
+async function firstRunSetup() {
+  if (firstRunDone()) return;
+  let deps = [];
+  try {
+    const r = await runAgent('auto-install', ['check', '--json'], 10000);
+    deps = JSON.parse(r.output.trim());
+  } catch { /* treat as unknown; install attempt below is idempotent */ }
+  if (Array.isArray(deps) && deps.length && deps.every((d) => d.installed)) {
+    markFirstRunDone();
+    return;
+  }
+  console.log('[Pegboard GUI] Missing dependencies detected — installing automatically (can take a few minutes)…');
+  const r = await runAgent('auto-install', ['install', '--json'], 900000);
+  let results = null;
+  try { results = JSON.parse(r.output.trim().split('\n').pop()); } catch {}
+  const unresolved = (results || []).filter((x) => x.status !== 'installed' && x.status !== 'already-installed');
+  const needsHuman = unresolved.some((x) => x.status === 'brew-missing' || x.status === 'no-install-method');
+  if (needsHuman) {
+    const hint = (unresolved.find((x) => x.hint) || {}).hint || '';
+    console.log(`[Pegboard GUI] Auto-install needs a one-time manual step: ${hint}`);
+    console.log('[Pegboard GUI] Marking first run done; use the Install button to retry after that.');
+    markFirstRunDone();
+  } else if (!unresolved.length) {
+    markFirstRunDone();
+    console.log('[Pegboard GUI] Dependencies installed automatically.');
+  } else {
+    console.log('[Pegboard GUI] Auto-install incomplete; will retry on next launch.');
+  }
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`[Pegboard GUI] listening on http://${HOST}:${PORT}`);
   console.log(`[Pegboard GUI] project root: ${ROOT}`);
+  firstRunSetup().catch((e) => console.error('[Pegboard GUI] first-run setup error:', e.message));
 });

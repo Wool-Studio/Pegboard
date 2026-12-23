@@ -322,3 +322,56 @@ test('mcp-agent invite_create returns a decodable pairing code', async () => {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
   }
 });
+
+// --- One-click setup: machine-readable agent output -------------------------
+
+test('tinc-client start without config fails fast with guidance (no elevation prompt)', async () => {
+  const tmp = fs.mkdtempSync('/tmp/pegboard-start-test-');
+  try {
+    const r = await runAgent('tinc-client', ['start', '--network', 'no-such-net', '--json'], 10000, { TINC_ETC: tmp });
+    assert.equal(r.code, 1, 'start without config should exit non-zero');
+    const line = r.stdout.trim().split('\n').pop();
+    const result = JSON.parse(line);
+    assert.equal(result.status, 'error');
+    assert.match(result.error, /hasn't joined/i);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('tinc-client status --json prints machine-readable status', async () => {
+  const tmp = fs.mkdtempSync('/tmp/pegboard-status-test-');
+  try {
+    const r = await runAgent('tinc-client', ['status', '--network', 'smoketest', '--json'], 10000, { TINC_ETC: tmp });
+    assert.equal(r.code, 0);
+    const line = r.stdout.trim().split('\n').pop();
+    const result = JSON.parse(line);
+    assert.equal(result.network, 'smoketest');
+    assert.equal(result.running, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('join-agent create --json prints a JSON result line', async () => {
+  const tmp = fs.mkdtempSync('/tmp/pegboard-json-test-');
+  try {
+    const r = await runAgent('join-agent', ['create', 'json-mesh', '--host-name', 'json-host', '--json'], 20000, { TINC_ETC: tmp });
+    assert.equal(r.code, 0);
+    const line = r.stdout.trim().split('\n').pop();
+    const result = JSON.parse(line);
+    assert.equal(result.network, 'json-mesh');
+    assert.match(result.code, /^[A-Za-z0-9_-]+$/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('auto-install check --json reports tinc status', async () => {
+  const r = await runAgent('auto-install', ['check', '--json'], 10000);
+  assert.equal(r.code, 0);
+  const deps = JSON.parse(r.stdout);
+  assert.ok(Array.isArray(deps) && deps.length >= 1);
+  assert.equal(deps[0].name, 'tinc');
+  assert.ok(typeof deps[0].installed === 'boolean');
+});

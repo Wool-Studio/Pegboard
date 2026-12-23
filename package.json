@@ -1,6 +1,6 @@
 {
   "name": "pegboard",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Pegboard - tinc-based mesh VPN with a local web dashboard and unified CLI",
   "private": true,
   "type": "module",

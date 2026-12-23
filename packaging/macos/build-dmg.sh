@@ -24,9 +24,11 @@ rsync -a \
   --exclude 'config/sync/outbox' \
   "$PROJECT_ROOT/" "$APP/Contents/Resources/app/"
 
-# Launcher script that macOS executes.
-cp "$SCRIPT_DIR/launcher.mjs" "$APP/Contents/MacOS/PegboardLauncher"
+# macOS entry point: a /bin/sh stub that finds a working Node runtime even on
+# a Mac without Node installed, then hands off to the node-side launcher.
+cp "$SCRIPT_DIR/launcher.sh" "$APP/Contents/MacOS/PegboardLauncher"
 chmod +x "$APP/Contents/MacOS/PegboardLauncher"
+cp "$SCRIPT_DIR/launcher.mjs" "$APP/Contents/Resources/launcher.mjs"
 
 # Info.plist
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -47,40 +49,46 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Bundle a self-contained Node runtime (official static-ish build) so the app
-# needs nothing installed. Override with WOOL_NODE=/path/to/node to skip download.
+# Bundle self-contained Node runtimes so the app needs nothing installed —
+# for BOTH architectures, so one DMG works on Apple Silicon and Intel Macs.
+# The launcher stub picks the binary that actually executes on this machine.
+# Override with WOOL_NODE=/path/to/node to skip downloads (single arch).
 NODE_DIR="$APP/Contents/Resources/node"
 mkdir -p "$NODE_DIR"
-if [ -n "${WOOL_NODE:-}" ] && [ -x "$WOOL_NODE" ]; then
+NODE_VER="${WOOL_NODE_VERSION:-v26.13.1}"
+# Persistent tarball cache so repeat builds don't re-download ~50MB per arch.
+NODE_CACHE="${WOOL_NODE_CACHE:-$HOME/.cache/pegboard-node}"
+mkdir -p "$NODE_CACHE"
+
+bundle_node() {
+  # bundle_node <nodejs-arch> <output-name>
+  local node_arch="$1" out_name="$2"
+  local tarball="node-$NODE_VER-$node_arch.tar.xz"
+  local cache="$NODE_CACHE/$tarball"
+  if [ ! -f "$cache" ]; then
+    echo "==> Downloading Node runtime ($node_arch): https://nodejs.org/dist/$NODE_VER/$tarball"
+    curl -sL --fail --connect-timeout 15 --max-time 600 -o "$cache.part" "https://nodejs.org/dist/$NODE_VER/$tarball" || {
+      rm -f "$cache.part"
+      echo "    WARNING: download failed for $node_arch; users without a system Node will need to install it manually" >&2
+      return 1
+    }
+    mv "$cache.part" "$cache"
+  else
+    echo "==> Using cached Node runtime tarball ($node_arch)"
+  fi
+  tar -xf "$cache" -C "$BUILD"
+  cp "$BUILD/node-$NODE_VER-$node_arch/bin/node" "$NODE_DIR/$out_name"
+  chmod +x "$NODE_DIR/$out_name"
+}
+
+if [ -n "${WOOL_NODE:-}" ] && [ -x "${WOOL_NODE:-}" ]; then
   echo "==> Bundling Node runtime from $WOOL_NODE"
   cp "$WOOL_NODE" "$NODE_DIR/node"
-elif [ -f "$SCRIPT_DIR/node-runtime/bin/node" ]; then
-  echo "==> Using cached node runtime"
-  cp "$SCRIPT_DIR/node-runtime/bin/node" "$NODE_DIR/node"
+  chmod +x "$NODE_DIR/node"
 else
-  NODE_VER="${WOOL_NODE_VERSION:-v26.13.1}"
-  ARCH="$(uname -m)" # arm64 or x86_64
-  case "$ARCH" in arm64) NODE_ARCH="darwin-arm64";; x86_64) NODE_ARCH="darwin-x64";; *) NODE_ARCH="darwin-arm64";; esac
-  TARBALL="node-$NODE_VER-$NODE_ARCH.tar.xz"
-  CACHE="$BUILD/$TARBALL"
-  if [ ! -f "$CACHE" ]; then
-    URL="https://nodejs.org/dist/$NODE_VER/$TARBALL"
-    echo "==> Downloading Node runtime: $URL"
-    curl -sL --fail --connect-timeout 15 --max-time 600 -o "$CACHE" "$URL" || {
-      rm -f "$CACHE"
-      echo "ERROR: download failed; place the node binary at packaging/macos/node-runtime/bin/node or set WOOL_NODE=/path/to/node" >&2
-      exit 1
-    }
-  else
-    echo "==> Using cached Node runtime tarball"
-  fi
-  tar -xf "$CACHE" -C "$BUILD"
-  cp "$BUILD/node-$NODE_VER-$NODE_ARCH/bin/node" "$NODE_DIR/node"
+  bundle_node darwin-arm64 node-arm64 || true
+  bundle_node darwin-x64 node-x86_64 || true
 fi
-chmod +x "$NODE_DIR/node"
-# Rewrite launcher to prefer the bundled binary.
-sed -i '' "s|const NODE_BIN = .*|const NODE_BIN = path.join(RESOURCES, 'node', 'node');|" \
-  "$APP/Contents/MacOS/PegboardLauncher"
 
 # Ad-hoc codesign so Gatekeeper treats it as a local build (no notarization).
 echo "==> Codesigning (ad-hoc)"

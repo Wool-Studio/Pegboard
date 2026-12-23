@@ -7,3 +7,4 @@ config/sync/
 tests/.tmp-*
 .DS_Store
 config/vnc-quality.json
+config/.first-run-setup-done

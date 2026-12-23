@@ -367,12 +367,13 @@ async function main() {
   const { opts, positional } = parseArgs(process.argv.slice(2));
   const command = positional[0];
 
+  let result = null;
   switch (command) {
     case 'create':
-      await cmdCreate(positional[1], opts);
+      result = await cmdCreate(positional[1], opts);
       break;
     case 'join':
-      await cmdJoin(positional[1], opts);
+      result = await cmdJoin(positional[1], opts);
       break;
     case 'status':
       await cmdStatus(opts.network || positional[1]);
@@ -390,6 +391,9 @@ async function main() {
       console.log('  pegboard join create my-mesh        # prints pegboard://join?i=... + QR (expires in 7 days)');
       console.log('  pegboard join "pegboard://join?i=..." --name laptop');
   }
+
+  // Machine-readable output for the GUI server (one JSON line at the end).
+  if (opts.json && result) console.log(JSON.stringify(result));
 }
 
 // Only run the CLI when executed directly (not when imported by the GUI server).

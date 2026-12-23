@@ -5,8 +5,9 @@
  * Manages Tinc daemon client operations for mesh VPN connections.
  */
 
-import { spawn } from 'child_process';
+import { spawn, execFileSync } from 'child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'fs';
+import os from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join, relative } from 'path';
 
@@ -24,7 +25,9 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i].startsWith('--')) {
       const key = args[i].slice(2);
-      result[key] = args[i + 1];
+      const next = args[i + 1];
+      if (next !== undefined && !next.startsWith('--')) { result[key] = next; i++; }
+      else result[key] = true;
     } else if (!result.command) {
       result.command = args[i];
     }
@@ -56,69 +59,214 @@ function checkTincd(network) {
   });
 }
 
-/**
- * Start the Tinc daemon for a network
- */
-async function startDaemon(network) {
-  console.log(`[TincClient] Starting tincd for network: ${network}`);
-  
-  return new Promise((resolve, reject) => {
-    const tincd = spawn('tincd', ['-n', network]);
-    
-    tincd.stdout.on('data', (data) => {
-      const output = data.toString();
-      
-      // Log startup messages
-      if (output.includes('Started daemon') || output.includes('Starting')) {
-        console.log(`[TincClient] ✓ Daemon starting for ${network}`);
-      }
-      
-      // Log startup warnings/errors
-      if (output.includes('Error') || output.includes('Failed')) {
-        console.error(`[TincClient] ⚠ Error in ${network}:`, output);
-      }
+// ---------------------------------------------------------------------------
+// Privileged daemon launch
+//
+// tincd needs root to create the tun interface, so "start" has to elevate:
+// on macOS we go through osascript so the user gets the native password
+// prompt (one click, no Terminal); on Linux we use sudo.
+// ---------------------------------------------------------------------------
+
+const EXTRA_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', `${os.homedir()}/.local/bin`];
+
+/** Resolve a binary, including brew locations GUI apps often miss. */
+function resolveBin(name) {
+  try {
+    const out = execFileSync('/bin/sh', ['-c', `command -v ${name}`], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (out) return out;
+  } catch {}
+  for (const dir of EXTRA_BIN_DIRS) {
+    const candidate = join(dir, name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Same resolution join-agent uses, so the daemon reads exactly what join wrote. */
+function tincEtcRoot() {
+  if (process.env.TINC_ETC) return process.env.TINC_ETC;
+  for (const c of ['/etc/tinc', '/usr/local/etc/tinc', '/opt/homebrew/etc/tinc']) {
+    try { if (existsSync(c)) return c; } catch {}
+  }
+  return join(os.homedir(), '.config', 'tinc');
+}
+
+function networkDir(network) {
+  return join(tincEtcRoot(), network);
+}
+
+/** Single-quote a value for /bin/sh. */
+function shQuote(s) {
+  return `'${String(s).replace(/'/g, `'\\''`)}'`;
+}
+
+/** Wrap a value as an AppleScript string literal. */
+function asQuote(s) {
+  return `"${String(s).replace(/["\\]/g, '\\$&')}"`;
+}
+
+/** Run a command with output capture and a hard timeout (never hangs). */
+function runCapture(cmd, args, timeoutMs = 150000) {
+  return new Promise((resolve) => {
+    let out = '';
+    let err = '';
+    let done = false;
+    const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { proc.kill('SIGKILL'); } catch {}
+      resolve({ code: 124, stdout: out, stderr: `${err}\nTimed out after ${Math.round(timeoutMs / 1000)}s.` });
+    }, timeoutMs);
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.stderr.on('data', (d) => { err += d; });
+    proc.on('error', (e) => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      resolve({ code: -1, stdout: out, stderr: String(e.message) });
     });
-    
-    tincd.stderr.on('data', (data) => {
-      console.error(`[TincClient] stderr: ${data.toString()}`);
-    });
-    
-    tincd.on('close', (code) => {
-      if (code === 0 || code === null) {
-        console.log(`[TincClient] ✓ Daemon started for ${network}`);
-        resolve({ network, status: 'running', pid: tincd.pid });
-      } else {
-        console.error(`[TincClient] ✗ Failed to start daemon for ${network}`);
-        resolve({ network, status: 'failed', error: `tincd exited with code ${code}` });
-      }
-    });
-    
-    tincd.on('error', (err) => {
-      console.error(`[TincClient] ✗ Failed to start daemon: ${err.message}`);
-      resolve({ network, status: 'error', error: err.message });
+    proc.on('close', (code) => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      resolve({ code: code ?? 1, stdout: out, stderr: err });
     });
   });
 }
 
+/** Elevate a command with root via the macOS authorization dialog.
+ * 60s cap: long enough to walk to the keyboard, short enough that a prompt
+ * nobody can see (headless session) doesn't hang the UI forever. */
+async function elevateOnMacos(cmd, prompt) {
+  const script =
+    `do shell script ${asQuote(cmd)} with administrator privileges ` +
+    `with prompt ${asQuote(prompt)}`;
+  return runCapture('osascript', ['-e', script], 60000);
+}
+
 /**
- * Stop the Tinc daemon for a network
+ * Start the Tinc daemon for a network.
+ * Elevates as needed, passes the config dir explicitly, and verifies the
+ * daemon actually came up before reporting success.
+ */
+async function startDaemon(network) {
+  const safeNetwork = String(network || '').replace(/[^A-Za-z0-9_-]/g, '');
+  if (!safeNetwork) {
+    return { network, status: 'error', error: 'invalid network name' };
+  }
+  console.log(`[TincClient] Starting tincd for network: ${safeNetwork}`);
+
+  const existing = await findTincdProcess(safeNetwork);
+  if (existing) {
+    console.log(`[TincClient] tincd already running for ${safeNetwork} (pid ${existing.pid})`);
+    return { network: safeNetwork, status: 'running', pid: existing.pid, already: true };
+  }
+
+  const tincd = resolveBin('tincd');
+  if (!tincd) {
+    console.error('[TincClient] tincd not found — install dependencies first (e.g. brew install tinc).');
+    return { network: safeNetwork, status: 'error', error: 'tincd not found; run Install dependencies first' };
+  }
+
+  const confDir = networkDir(safeNetwork);
+  // Don't waste the user's password prompt if there's no config to run yet.
+  if (!existsSync(join(confDir, 'tinc.conf'))) {
+    console.error(`[TincClient] No tinc config for "${safeNetwork}" in ${confDir}`);
+    return {
+      network: safeNetwork,
+      status: 'error',
+      error: `This machine hasn't joined the "${safeNetwork}" mesh yet — paste a pairing code in Connect first`,
+    };
+  }
+
+  const args = ['-n', safeNetwork, '-c', confDir];
+
+  let launch;
+  if (process.platform === 'darwin') {
+    const cmd = [tincd, ...args].map(shQuote).join(' ');
+    console.log('[TincClient] Elevating via macOS authorization prompt…');
+    launch = await elevateOnMacos(cmd, 'Pegboard needs administrator access to start the mesh VPN (tincd).');
+    if (launch.code !== 0) {
+      const detail = (launch.stderr || launch.stdout || '').trim().split('\n').pop() || `exit ${launch.code}`;
+      const timedOut = launch.code === 124;
+      const cancelled = /user canceled|cancelled|-128|not allowed|interaction error/i.test(detail);
+      console.error(`[TincClient] ✗ Elevated start failed: ${detail}`);
+      return {
+        network: safeNetwork,
+        status: 'failed',
+        error: timedOut
+          ? 'The admin prompt got no answer in time. If this machine has no screen (or you are on a remote session), start the mesh from the machine itself: sudo tincd -n ' + safeNetwork
+          : cancelled
+            ? 'Administrator access was not granted. The mesh needs it to create the tunnel interface — try again and approve the prompt.'
+            : detail,
+        cancelled,
+      };
+    }
+  } else {
+    console.log('[TincClient] Starting tincd via sudo…');
+    launch = await runCapture('sudo', ['-n', tincd, ...args], 30000);
+    if (launch.code !== 0) {
+      const detail = (launch.stderr || '').trim().split('\n').pop() || `exit ${launch.code}`;
+      console.error(`[TincClient] ✗ sudo start failed: ${detail}`);
+      return {
+        network: safeNetwork,
+        status: 'failed',
+        error: /password|sudo:/i.test(detail)
+          ? `sudo needs a password and this session is not interactive. Run: sudo tincd -n ${safeNetwork} in a terminal, or enable passwordless sudo.`
+          : detail,
+      };
+    }
+  }
+
+  // tincd detaches after forking; give it a moment and confirm it is really up.
+  for (let i = 0; i < 12; i++) {
+    const proc = await findTincdProcess(safeNetwork);
+    if (proc) {
+      console.log(`[TincClient] ✓ Daemon running for ${safeNetwork} (pid ${proc.pid})`);
+      return { network: safeNetwork, status: 'running', pid: proc.pid };
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  console.error(`[TincClient] ✗ tincd did not stay running for ${safeNetwork}`);
+  return {
+    network: safeNetwork,
+    status: 'failed',
+    error: 'tincd exited immediately — make sure you joined the mesh first (config must exist) and that a tun device is allowed',
+  };
+}
+
+/**
+ * Stop the Tinc daemon for a network (scoped to that network, elevated on
+ * macOS because the daemon usually runs as root).
  */
 async function stopDaemon(network) {
-  console.log(`[TincClient] Stopping tincd for network: ${network}`);
-  
-  return new Promise((resolve) => {
-    const tincd = spawn('pkill', ['tincd']);
-    
-    tincd.on('close', (code) => {
-      console.log(`[TincClient] ✓ Stopped tincd for ${network}`);
-      resolve({ network, status: 'stopped', exitCode: code });
-    });
-    
-    tincd.on('error', (err) => {
-      console.error(`[TincClient] ✗ Failed to stop daemon: ${err.message}`);
-      resolve({ network, status: 'error', error: err.message });
-    });
-  });
+  const safeNetwork = String(network || '').replace(/[^A-Za-z0-9_-]/g, '');
+  console.log(`[TincClient] Stopping tincd for network: ${safeNetwork || '(any)'}`);
+
+  const existing = await findTincdProcess(safeNetwork || '.*');
+  if (!existing) {
+    console.log('[TincClient] tincd is not running.');
+    return { network: safeNetwork, status: 'stopped', already: false };
+  }
+
+  const pattern = safeNetwork ? `tincd.*-n[= ]${safeNetwork}` : 'tincd';
+  let launch;
+  if (process.platform === 'darwin') {
+    const cmd = `pkill -f ${shQuote(pattern)}`;
+    console.log('[TincClient] Elevating via macOS authorization prompt…');
+    launch = await elevateOnMacos(cmd, 'Pegboard needs administrator access to stop the mesh VPN (tincd).');
+  } else {
+    launch = await runCapture('sudo', ['-n', 'pkill', '-f', pattern], 30000);
+  }
+
+  if (launch.code !== 0) {
+    const detail = (launch.stderr || '').trim().split('\n').pop() || `exit ${launch.code}`;
+    console.error(`[TincClient] ✗ Failed to stop daemon: ${detail}`);
+    return { network: safeNetwork, status: 'failed', error: detail };
+  }
+  console.log(`[TincClient] ✓ Stopped tincd for ${safeNetwork || 'network'}`);
+  return { network: safeNetwork, status: 'stopped' };
 }
 
 /**
@@ -406,61 +554,80 @@ async function main() {
     process.exit(1);
   }
 
+  let result;
   switch (options.command) {
     case 'start':
-      return await startDaemon(options.network);
+      result = await startDaemon(options.network);
+      break;
     
     case 'stop':
-      return await stopDaemon(options.network);
+      result = await stopDaemon(options.network);
+      break;
     
     case 'status':
-      return await getStatus(options.network);
+      result = await getStatus(options.network);
+      break;
     
     case 'peers':
-      return await checkPeers(options.network);
+      result = await checkPeers(options.network);
+      break;
     
     case 'connect':
       if (!options.peer) {
         console.error('[TincClient] Peer required for connect');
         process.exit(1);
       }
-      return await connectToPeer(options.network, options.peer);
+      result = await connectToPeer(options.network, options.peer);
+      break;
     
     case 'disconnect':
       if (!options.peer) {
         console.error('[TincClient] Peer required for disconnect');
         process.exit(1);
       }
-      return await disconnectPeer(options.network, options.peer);
+      result = await disconnectPeer(options.network, options.peer);
+      break;
     
     case 'reconnect':
-      return await reconnectAll(options.network);
+      result = await reconnectAll(options.network);
+      break;
     
     case 'reconnect-peer':
       if (!options.peer) {
         console.error('[TincClient] Peer required for reconnect-peer');
         process.exit(1);
       }
-      return await reconnectPeer(options.network, options.peer);
+      result = await reconnectPeer(options.network, options.peer);
+      break;
     
     case 'validate':
       if (!options.config) {
         console.error('[TincClient] Config file required for validate');
         process.exit(1);
       }
-      return await validateConfig(options.config);
+      result = await validateConfig(options.config);
+      break;
     
     case 'interface':
       if (!options.peer) {
         console.error('[TincClient] Peer required for interface');
         process.exit(1);
       }
-      return await getPeerInterface(options.network, options.peer);
+      result = await getPeerInterface(options.network, options.peer);
+      break;
     
     default:
       console.log('Usage: pegboard <command> [options]');
       console.log('Commands: start, stop, status, peers, connect, disconnect, reconnect, validate, interface');
       return null;
+  }
+
+  // Machine-readable output for the GUI server; --json prints the result and
+  // a non-zero exit code on failure so callers can't mistake it for success.
+  if (result && typeof result === 'object') {
+    if (options.json) console.log(JSON.stringify(result));
+    const failed = result.status === 'failed' || result.status === 'error' || result.valid === false;
+    if (failed) process.exitCode = 1;
   }
 }
 

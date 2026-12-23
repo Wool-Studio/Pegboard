@@ -69,12 +69,15 @@ async function checkAll() {
   return results;
 }
 
+const BREW_INSTALL_HINT =
+  'Homebrew is not installed. Install it first: /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" — then run Install again.';
+
 async function installAll() {
   const platform = os.platform();
   const results = [];
   for (const dep of DEPS) {
     if (dep.check()) {
-      results.push({ name: dep.name, status: 'already-installed' });
+      results.push({ name: dep.name, status: 'already-installed', path: dep.check() });
       continue;
     }
     let cmds = dep.install[platform];
@@ -84,16 +87,33 @@ async function installAll() {
       continue;
     }
 
+    // brew needs a friendly pre-check: without it the install step dies with a
+    // cryptic "command not found" and no guidance.
+    if (platform === 'darwin' && cmds[0][0] === 'brew' && !which('brew')) {
+      results.push({ name: dep.name, status: 'brew-missing', hint: BREW_INSTALL_HINT });
+      continue;
+    }
+
     // Each entry in cmds is [program, ...args]; some need sudo (apt/dnf/pacman).
     let code = 0;
     for (const [program, ...args] of cmds) {
       const resolved = which(program) || program;
       const needsSudo = ['apt-get', 'dnf', 'pacman'].includes(program);
+      const env = program === 'brew'
+        ? { ...process.env, HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_CLEANUP: '1' }
+        : undefined;
       console.log(`[AutoInstall] Installing ${dep.name}: ${needsSudo ? 'sudo ' : ''}${resolved} ${args.join(' ')}`);
-      code = needsSudo ? await run('sudo', [resolved, ...args]) : await run(resolved, args);
+      code = needsSudo ? await run('sudo', [resolved, ...args], { env }) : await run(resolved, args, { env });
       if (code !== 0) break;
     }
-    results.push({ name: dep.name, status: code === 0 ? 'installed' : 'failed', exitCode: code });
+    const found = code === 0 ? dep.check() : null;
+    results.push({
+      name: dep.name,
+      status: code === 0 ? 'installed' : 'failed',
+      exitCode: code,
+      path: found || undefined,
+      hint: code === 0 ? undefined : `install ${dep.name} manually, then run Install again`,
+    });
   }
   return results;
 }
@@ -131,8 +151,17 @@ async function main() {
 
     case 'install': {
       const results = await installAll();
+      if (opts.json) {
+        console.log(JSON.stringify(results));
+        if (results.some((r) => r.status === 'failed' || r.status === 'brew-missing' || r.status === 'no-install-method')) {
+          process.exitCode = 1;
+        }
+        return;
+      }
       console.log('\n=== Install Results ===');
-      for (const r of results) console.log(`${r.name}: ${r.status}${r.hint ? ` (${r.hint})` : ''}`);
+      for (const r of results) {
+        console.log(`${r.name}: ${r.status}${r.path ? ` (${r.path})` : ''}${r.hint ? ` — ${r.hint}` : ''}`);
+      }
       return;
     }
 

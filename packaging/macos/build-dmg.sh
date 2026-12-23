@@ -21,7 +21,11 @@ echo "==> Assembling app bundle"
 # Copy the project (source of truth for agents + GUI), excluding junk.
 rsync -a \
   --exclude 'node_modules' --exclude '.git' --exclude 'dist' \
-  --exclude 'config/sync/outbox' \
+  --exclude 'config/sync/' --exclude 'config/plugins.d/' \
+  --exclude 'config/forwards/' --exclude 'config/hosts/' \
+  --exclude 'config/plugins.json' --exclude 'config/vnc-quality.json' \
+  --exclude 'config/.first-run-setup-done' \
+  --exclude 'config/host.conf' \
   "$PROJECT_ROOT/" "$APP/Contents/Resources/app/"
 
 # macOS entry point: a /bin/sh stub that finds a working Node runtime even on

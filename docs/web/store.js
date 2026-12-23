@@ -2,6 +2,7 @@
 const Store = (() => {
   const KEY_NODES = '***';
   const KEY_ACTIVE = 'peg…e.v1';
+  const KEY_JOIN_NAMES = 'peg…s.v1';
 
   function read(key, fallback) {
     try {
@@ -27,5 +28,14 @@ const Store = (() => {
     getActive() { return read(KEY_ACTIVE, null); },
     setActive(active) { write(KEY_ACTIVE, active); },
     clearActive() { try { localStorage.removeItem(KEY_ACTIVE); } catch {} },
+    // Remember the device name used per node, so re-joining keeps the same
+    // mesh identity instead of registering a "new" device every time.
+    getJoinNames() { return read(KEY_JOIN_NAMES, {}); },
+    getJoinName(url) { return this.getJoinNames()[url] || ''; },
+    setJoinName(url, name) {
+      const names = this.getJoinNames();
+      names[url] = name;
+      write(KEY_JOIN_NAMES, names);
+    },
   };
 })();

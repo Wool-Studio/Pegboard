@@ -12,6 +12,8 @@ The web console talks to a running Pegboard node over the network (LAN, mesh, or
 
 **One click does everything:** pasting a pairing code joins the mesh *and* starts the tunnel automatically — the node shows a native macOS password prompt once (tinc needs admin rights for the tunnel interface). Creating an invite starts the host's daemon too.
 
+**It remembers you:** the web console saves the nodes you've connected to and reopens the last one automatically (use **Change node** to switch), and it remembers the device name you joined with — so reconnecting keeps the same mesh identity instead of registering a duplicate device. The dashboard also auto-detects which networks this machine has actually joined, so it checks the right tinc daemon instead of a placeholder name.
+
 > **"Couldn't reach the node" / "Load failed"?** The console server listens on the node's own network (loopback by default). From another device, use the node's LAN or mesh address — e.g. `http://192.168.1.152:4173`. To accept LAN connections, start the node with `GUI_HOST=0.0.0.0` (see [The GUI](#the-gui)).
 
 ## Download (macOS)

@@ -568,5 +568,24 @@ $('#join-form').addEventListener('submit', async (ev) => {
   }
 });
 
-refresh();
+// If the network field still holds the placeholder default, detect the
+// network(s) this machine actually joined so the dashboard checks the right
+// daemon instead of a phantom "pegboard" one.
+async function detectNetwork() {
+  try {
+    const res = await fetch('/api/networks');
+    const data = await res.json();
+    const nets = Array.isArray(data.networks) ? data.networks : [];
+    const input = $('#network');
+    const current = (input.value || '').trim();
+    if (nets.length && (!current || current === 'pegboard') && !nets.includes(current)) {
+      input.value = nets[0];
+    }
+  } catch { /* node without /api/networks — keep the default */ }
+}
+
+(async () => {
+  await detectNetwork();
+  refresh();
+})();
 setInterval(refresh, 30000); // auto-refresh every 30s

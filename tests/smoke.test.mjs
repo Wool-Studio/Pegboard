@@ -74,6 +74,31 @@ test('join-agent join accepts an invite and writes peer config', async () => {
   }
 });
 
+test('re-joining with a new name keeps one device identity', async () => {
+  const tmp = join(__dirname, '.tmp-tinc-rejoin');
+  const created = await runAgent('join-agent', ['create', 'rejoin-mesh', '--host-name', 'rejoin-host'], 20000,
+    { TINC_ETC: tmp });
+  const invite = (created.stdout.match(/pegboard:\/\/join\?i=\S+/) || [])[0];
+  assert.ok(invite, 'expected an invite code');
+
+  const dir = join(tmp, 'rejoin-mesh');
+  // First join as "device-a"…
+  await runAgent('join-agent', ['join', invite, '--name', 'device-a'], 20000, { TINC_ETC: tmp });
+  // …then re-join as "device-b": same machine, same identity, no duplicate.
+  const second = await runAgent('join-agent', ['join', invite, '--name', 'device-b'], 20000, { TINC_ETC: tmp });
+  assert.match(second.stdout, /Joined "rejoin-mesh"/);
+
+  const hosts = fs.readdirSync(join(dir, 'hosts'));
+  assert.ok(!hosts.includes('device-a'), 'stale self-host entry should be removed');
+  assert.ok(hosts.includes('device-b'), 'current name should have a host entry');
+  assert.ok(hosts.includes('rejoin-host'), 'mesh host entry should remain');
+
+  const conf = fs.readFileSync(join(dir, 'tinc.conf'), 'utf8');
+  assert.match(conf, /Name = device-b/, 'tinc.conf Name should track the latest name');
+
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+});
+
 test('peer-manager status runs', async () => {
   const r = await runAgent('peer-manager', ['status']);
   assert.match(r.stdout, /Peer Manager Status/);

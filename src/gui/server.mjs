@@ -39,6 +39,37 @@ function parseAgentJson(output) {
   return null;
 }
 
+// GUI apps launched from Finder get a minimal PATH; make sure agents can find
+// Homebrew tools (tincd lives in <prefix>/sbin) regardless of how we were started.
+const EXTRA_PATH_DIRS = [
+  '/opt/homebrew/bin', '/opt/homebrew/sbin',
+  '/usr/local/bin', '/usr/local/sbin', '/sbin',
+  `${os.homedir()}/.local/bin`,
+];
+function agentEnv() {
+  return { ...process.env, PATH: [process.env.PATH || '', ...EXTRA_PATH_DIRS].join(':') };
+}
+
+/** Configured tinc networks = directories under the tinc root that hold a tinc.conf. */
+function tincConfigRoot() {
+  if (process.env.TINC_ETC) return process.env.TINC_ETC;
+  for (const c of ['/etc/tinc', '/usr/local/etc/tinc', '/opt/homebrew/etc/tinc']) {
+    try { if (fs.existsSync(c)) return c; } catch {}
+  }
+  return path.join(os.homedir(), '.config', 'tinc');
+}
+
+function listNetworks() {
+  const root = tincConfigRoot();
+  try {
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .filter((n) => fs.existsSync(path.join(root, n, 'tinc.conf')))
+      .sort();
+  } catch { return []; }
+}
+
 function runAgent(agentDir, args = [], timeoutMs = AGENT_TIMEOUT_MS) {
   return new Promise((resolve) => {
     const script = path.join(ROOT, 'src', agentDir, 'agent.mjs');
@@ -53,7 +84,7 @@ function runAgent(agentDir, args = [], timeoutMs = AGENT_TIMEOUT_MS) {
 
     const proc = spawn(process.execPath, [script, ...args], {
       cwd: ROOT,
-      env: process.env,
+      env: agentEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -175,6 +206,13 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       sendJson(res, 500, { error: String(e.message || e) });
     }
+    return;
+  }
+
+  // Networks this machine has actually joined (so the dashboard can default to
+  // a real one instead of the hard-coded "pegboard" placeholder).
+  if (url.pathname === '/api/networks' && req.method === 'GET') {
+    sendJson(res, 200, { networks: listNetworks() });
     return;
   }
 

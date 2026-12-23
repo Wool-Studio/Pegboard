@@ -546,6 +546,10 @@ $('#join-form').addEventListener('submit', async (ev) => {
     outEl.hidden = false;
     logAction(`join: ${result.ok ? 'joined' : 'failed — ' + (result.output || result.error || '').split('\n')[0]}`);
     if (result.ok) {
+      // Remember the device name for this node so re-joining keeps the same
+      // mesh identity instead of registering a duplicate device.
+      const activeUrl = (Store.getActive() || {}).url || '';
+      if (activeUrl && name) Store.setJoinName(activeUrl, name);
       ev.target.reset();
       const joined = result.result || {};
       if (joined.network) $('#network').value = joined.network;
@@ -571,6 +575,20 @@ $('#change-node').addEventListener('click', () => {
 
 $('#reconnect').addEventListener('click', () => refresh());
 
+// If the network field still holds the placeholder default, detect the
+// network(s) this node actually joined so we check the right daemon.
+async function detectNetwork() {
+  try {
+    const data = await Api.get('/api/networks');
+    const nets = Array.isArray(data.networks) ? data.networks : [];
+    const input = $('#network');
+    const current = (input.value || '').trim();
+    if (nets.length && (!current || current === 'pegboard') && !nets.includes(current)) {
+      input.value = nets[0];
+    }
+  } catch { /* node without /api/networks — keep the default */ }
+}
+
 // --- Boot --------------------------------------------------------------------
 
 const active = Store.getActive();
@@ -580,7 +598,13 @@ if (!active || !active.url) {
   Api.setBase(active.url);
   $('#node-url').textContent = active.url;
   if (active.label) $('#version-chip').textContent = active.label;
-  refresh();
+  // Pre-fill the join name remembered for this node (keeps a stable identity).
+  const rememberedName = Store.getJoinName(active.url);
+  if (rememberedName) $('#join-name').value = rememberedName;
+  (async () => {
+    await detectNetwork();
+    refresh();
+  })();
   // Auto-reconnect: keep polling even while "offline" so the banner flips
   // back to connected the moment the node comes back.
   setInterval(refresh, 15000);

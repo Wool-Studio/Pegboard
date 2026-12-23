@@ -23,6 +23,15 @@ import { pathToFileURL } from 'url';
 import { renderQrTerminal } from '../vendor/qr.mjs';
 import zlib from 'zlib';
 
+// GUI apps launch with a minimal PATH; make sure Homebrew locations (tincd
+// lives in <prefix>/sbin) are visible no matter how we were started.
+process.env.PATH = [
+  process.env.PATH || '',
+  '/opt/homebrew/bin', '/opt/homebrew/sbin',
+  '/usr/local/bin', '/usr/local/sbin', '/sbin',
+  `${os.homedir()}/.local/bin`,
+].join(':');
+
 const DEFAULT_NETWORK = process.env.MESH_NETWORK || 'pegboard';
 const TINC_PORT = parseInt(process.env.MESH_PORT || '655', 10);
 const DEFAULT_INVITE_TTL_DAYS = 7;
@@ -81,6 +90,13 @@ function hostname() {
 async function ensureKey(networkDirPath, nodeName) {
   const keyPath = path.join(networkDirPath, 'rsa_key.priv');
   if (fs.existsSync(keyPath)) return keyPath;
+
+  // Identity is the key, not the name: reuse any private key already present
+  // so re-joining with a different name doesn't mint a second identity.
+  try {
+    const existing = fs.readdirSync(networkDirPath).find((f) => f.endsWith('.key'));
+    if (existing) return path.join(networkDirPath, existing);
+  } catch { /* dir doesn't exist yet */ }
 
   fs.mkdirSync(networkDirPath, { recursive: true });
 
@@ -282,7 +298,8 @@ async function cmdJoin(inviteCode, opts = {}) {
   await ensureKey(dir, nodeName);
   const myPub = await readPublicKey(dir);
 
-  // 2. Write tinc.conf if missing
+  // 2. Write tinc.conf if missing; keep Name in sync with the current name so
+  //    the mesh shows the right label after a rename/re-join.
   const confPath = path.join(dir, 'tinc.conf');
   if (!fs.existsSync(confPath)) {
     fs.writeFileSync(confPath, [
@@ -293,6 +310,18 @@ async function cmdJoin(inviteCode, opts = {}) {
       `Mode = switch`,
       ''
     ].join('\n'));
+  } else {
+    try {
+      const lines = fs.readFileSync(confPath, 'utf8').split('\n');
+      const wanted = `Name = ${nodeName}`;
+      const idx = lines.findIndex((l) => /^Name\s*=/.test(l));
+      if (idx >= 0) {
+        if (lines[idx].trim() !== wanted) { lines[idx] = wanted; fs.writeFileSync(confPath, lines.join('\n')); }
+      } else {
+        lines.unshift(wanted);
+        fs.writeFileSync(confPath, lines.join('\n'));
+      }
+    } catch { /* keep the existing config as-is */ }
   }
 
   // 3. Write the host's file so we know how to reach it
@@ -314,6 +343,20 @@ async function cmdJoin(inviteCode, opts = {}) {
     myPub ? `PublicKey = ${myPub}` : '# PublicKey pending',
     ''
   ].join('\n'));
+
+  // 4b. Drop stale self-entries: same public key under a different file name.
+  //     Re-joining with a changed name used to leave phantom duplicate devices
+  //     in the mesh (identity is the key, not the file name).
+  if (myPub) {
+    try {
+      for (const f of fs.readdirSync(hostsDir)) {
+        if (f === nodeName || f === payload.hostName) continue;
+        let content = '';
+        try { content = fs.readFileSync(path.join(hostsDir, f), 'utf8'); } catch { continue; }
+        if (content.includes(myPub)) fs.unlinkSync(path.join(hostsDir, f));
+      }
+    } catch { /* best effort */ }
+  }
 
   console.log(`✓ Joined "${network}" as ${nodeName} (${lanIp})`);
   console.log(`✓ Wrote peer config for host "${payload.hostName}" into ${dir}/hosts/`);

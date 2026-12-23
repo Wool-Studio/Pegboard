@@ -67,7 +67,13 @@ function checkTincd(network) {
 // prompt (one click, no Terminal); on Linux we use sudo.
 // ---------------------------------------------------------------------------
 
-const EXTRA_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', `${os.homedir()}/.local/bin`];
+// Homebrew puts daemons like tincd in <prefix>/sbin, which GUI apps (and the
+// elevated shell osascript uses) often leave off PATH.
+const EXTRA_BIN_DIRS = [
+  '/opt/homebrew/bin', '/opt/homebrew/sbin',
+  '/usr/local/bin', '/usr/local/sbin', '/sbin',
+  `${os.homedir()}/.local/bin`,
+];
 
 /** Resolve a binary, including brew locations GUI apps often miss. */
 function resolveBin(name) {
@@ -82,6 +88,14 @@ function resolveBin(name) {
     if (existsSync(candidate)) return candidate;
   }
   return null;
+}
+
+// Cached per process (the GUI spawns a fresh agent per call, so a late
+// install is picked up naturally).
+let _tincdBin;
+function tincdBin() {
+  if (_tincdBin === undefined) _tincdBin = resolveBin('tincd');
+  return _tincdBin;
 }
 
 /** Same resolution join-agent uses, so the daemon reads exactly what join wrote. */
@@ -301,7 +315,7 @@ async function getStatus(network) {
 
   // Try the modern status command; fall back to process info on older tinc.
   const status = await new Promise((resolve) => {
-    const tincd = spawn('tincd', ['-n', network, '-status']);
+    const tincd = spawn(tincdBin() || 'tincd', ['-n', network, '-status']);
     let stdout = '';
     let stderr = '';
     tincd.stdout.on('data', (d) => { stdout += d; });
@@ -333,7 +347,7 @@ async function checkPeers(network) {
   }
 
   return new Promise((resolve) => {
-    const tincd = spawn('tincd', ['-n', network, '-status']);
+    const tincd = spawn(tincdBin() || 'tincd', ['-n', network, '-status']);
 
     let stdout = '';
     tincd.stdout.on('data', (data) => {
@@ -376,7 +390,7 @@ async function connectToPeer(network, peerName) {
   console.log(`[TincClient] Connecting to peer: ${peerName} in network: ${network}`);
   
   return new Promise((resolve) => {
-    const tincd = spawn('tincd', ['-n', network, '-connect', peerName]);
+    const tincd = spawn(tincdBin() || 'tincd', ['-n', network, '-connect', peerName]);
     
     let stderr = '';
     tincd.stderr.on('data', (data) => {
@@ -408,7 +422,7 @@ async function disconnectPeer(network, peerName) {
   console.log(`[TincClient] Disconnecting from peer: ${peerName} in network: ${network}`);
   
   return new Promise((resolve) => {
-    const tincd = spawn('tincd', ['-n', network, '-disconnect', peerName]);
+    const tincd = spawn(tincdBin() || 'tincd', ['-n', network, '-disconnect', peerName]);
     
     tincd.on('close', (code) => {
       console.log(`[TincClient] ✓ Disconnected from ${peerName}`);
@@ -455,7 +469,7 @@ function validateConfig(filePath) {
   console.log(`[TincClient] Validating config: ${filePath}`);
   
   return new Promise((resolve, reject) => {
-    const tincd = spawn('tincd', ['-C', filePath, '-u', 'root']);
+    const tincd = spawn(tincdBin() || 'tincd', ['-C', filePath, '-u', 'root']);
     
     tincd.stderr.on('data', (data) => {
       const output = data.toString();

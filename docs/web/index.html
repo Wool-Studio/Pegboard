@@ -180,8 +180,13 @@ if ('serviceWorker' in navigator) {
   // ?node=http://host:port connects straight to that node (QR codes, bookmarks,
   // and other apps deep-linking into the console).
   const nodeParam = new URLSearchParams(location.search).get('node');
+  const remembered = Store.getActive();
   if (nodeParam && /^https?:\/\/[^\s]+$/i.test(nodeParam)) {
     openConsole(nodeParam.replace(/\/+$/, ''), new URLSearchParams(location.search).get('label') || '');
+  } else if (remembered && remembered.url) {
+    // Last visit connected to a node — skip the paste box entirely.
+    // "Change node" in the console goes back here.
+    openConsole(remembered.url, remembered.label);
   } else {
     // Auto-focus + support paste-to-connect
     $('pair-code').focus();

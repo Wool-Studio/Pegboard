@@ -61,35 +61,10 @@
         <button data-action="/api/peers">Scan LAN for peers</button>
       </article>
 
-      <article class="card" id="card-deps">
-        <h2>Dependencies</h2>
-        <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
-        <ul id="dep-list" class="plugin-list"></ul>
-        <button id="install-deps">Auto-install missing</button>
-      </article>
-
-      <article class="card" id="card-sync">
-        <h2>Sync Agent</h2>
-        <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
-        <p class="card-hint muted">Keeps files in sync across mesh nodes.</p>
-        <button data-action="/api/sync/list">Show sync manifest</button>
-      </article>
-
-      <article class="card" id="card-vnc-quality">
-        <h2>VNC Quality</h2>
-        <div class="status-line"><span class="dot ok" data-dot></span><span data-headline>—</span></div>
-        <div id="vnc-quality-options" class="quality-options" role="radiogroup" aria-label="VNC quality profile">
-          <button type="button" data-profile="low">Low<br><small>~30 fps</small></button>
-          <button type="button" data-profile="medium">Medium<br><small>~60 fps</small></button>
-          <button type="button" data-profile="max">Max<br><small>device max</small></button>
-        </div>
-        <p id="vnc-quality-desc" class="muted"></p>
-      </article>
     </section>
 
     <p class="muted home-foot">
-      Detailed daemon output lives in the <strong>Logs</strong> tab. Services &amp; forwards live in <strong>Services</strong>.
-      Bringing a new device? Use <strong>Connect</strong>.
+      Diagnostics live in the <strong>Logs</strong> tab. Devices, services and forwarding live in <strong>Connect</strong> and <strong>Services</strong>.
     </p>
   </section>
 
@@ -117,12 +92,37 @@
         <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
         <p class="card-hint muted">Active port forwards and tunnels across the mesh.</p>
       </article>
+
+      <article class="card" id="card-sync">
+        <h2>Sync Agent</h2>
+        <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
+        <p class="card-hint muted">Keeps files in sync across mesh nodes.</p>
+        <button data-action="/api/sync/list">Show sync manifest</button>
+      </article>
+
+      <article class="card" id="card-vnc-quality">
+        <h2>VNC Quality</h2>
+        <div class="status-line"><span class="dot ok" data-dot></span><span data-headline>—</span></div>
+        <div id="vnc-quality-options" class="quality-options" role="radiogroup" aria-label="VNC quality profile">
+          <button type="button" data-profile="low">Low<br><small>~30 fps</small></button>
+          <button type="button" data-profile="medium">Medium<br><small>~60 fps</small></button>
+          <button type="button" data-profile="max">Max<br><small>device max</small></button>
+        </div>
+        <p id="vnc-quality-desc" class="muted"></p>
+      </article>
     </section>
   </section>
 
   <!-- =========================== CONNECT ============================ -->
   <section class="tab-panel" id="panel-connect" data-tab="connect" hidden>
     <section class="grid connect-grid">
+      <article class="card" id="card-deps">
+        <h2>Dependencies</h2>
+        <div class="status-line"><span class="dot" data-dot></span><span data-headline>—</span></div>
+        <ul id="dep-list" class="plugin-list"></ul>
+        <button id="install-deps">Auto-install missing</button>
+      </article>
+
       <article class="card" id="card-invite">
         <h2>Invite a device</h2>
         <p class="card-hint muted">Create a short-lived invite. Scan the QR or send the pairing code — the joining device connects from anywhere.</p>
@@ -178,7 +178,7 @@
 </main>
 
 <footer class="muted">
-  Read-only status by default · agent calls run locally with an 8s timeout · tinc must be installed for live daemon state.
+  Read-only status by default · agent calls run locally.
 </footer>
 
 <script src="/qrcode.js"></script>

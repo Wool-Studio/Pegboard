@@ -119,7 +119,7 @@ function renderHero(data) {
   } else {
     dot.className = 'dot warn';
     headline.textContent = 'Mesh is down';
-    sub.textContent = `the tinc daemon is not running for "${data.network}" — start it below or from the Logs tab`;
+    sub.textContent = `the tinc daemon is not running for "${data.network}" — hit "Start mesh" to bring it up`;
   }
 }
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.pegboard.tincd</string>
+
+  <!-- Rendered by install-mesh-launchd.sh: @TINC_D@, @NETWORK@, @CONFIG_DIR@ -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>@TINC_D@</string>
+    <string>-D</string>
+    <string>-n</string>
+    <string>@NETWORK@</string>
+    <string>-c</string>
+    <string>@CONFIG_DIR@</string>
+    <string>--pidfile=/var/run/pegboard-tincd.pid</string>
+    <string>--logfile=/var/log/pegboard-tincd.log</string>
+  </array>
+
+  <!-- Start at boot (before anyone logs in) and keep the daemon alive. -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <!-- If tincd exits (e.g. the utun slot is briefly taken at boot), retry gently. -->
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+
+  <!-- tinc's own logger writes /var/log/pegboard-tincd.log; these capture
+       startup failures that happen before the logger opens its file. -->
+  <key>StandardOutPath</key>
+  <string>/var/log/pegboard-tincd-stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>/var/log/pegboard-tincd-stderr.log</string>
+</dict>
+</plist>
